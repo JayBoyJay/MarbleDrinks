@@ -120,8 +120,12 @@
   .row span { margin-left: auto; font-size: 20px; }
   .banner { background: rgba(255,90,90,0.15); border: 1px solid rgba(255,90,90,0.5); border-radius: 14px; padding: 12px; text-align: center; font-weight: 700; margin-bottom: 14px; }
 </style>
+<link rel="stylesheet" href="css/phone.css">
 </head>
 <body>
+<div id="purse" class="hidden"><span class="coins">🪙 <span id="pCoins">0</span></span><span id="pMult">×1</span><span id="pWho"></span></div>
+<div id="vouch"></div>
+<div id="note" class="note-toast" role="status"></div>
 <main>
   <div class="logo">Marble <span>Mayhem</span></div>
   <div id="conn" class="banner hidden"></div>
@@ -161,8 +165,13 @@
       <button class="primary" id="tiltBtn" style="width:100%"></button>
       <div class="steer hidden" id="tiltPreview"><div class="bar"><i></i></div></div>
     </div>
+    <div class="card hidden" id="nameCard">
+      <div class="label">Name your marble</div>
+      <input id="mName" maxlength="14" placeholder="Marble name" autocomplete="off" enterkeyhint="done">
+      <div class="dim" style="font-weight:600; font-size:14px; margin-top:8px">It goes in the hat with the rest. 16 are drawn each race, and anyone can back it.</div>
+    </div>
     <div class="card">
-      <div class="label">Pick your marble</div>
+      <div class="label" id="skinLabel">Pick your marble</div>
       <div class="skins" id="skins"></div>
     </div>
     <div class="card">
@@ -173,6 +182,46 @@
       <div class="label">In the lobby</div>
       <div class="plist" id="plist"></div>
     </div>
+    <p class="center"><button id="leaveBtn" style="background:none; color:var(--dim)">Leave the game</button></p>
+  </section>
+
+  <!-- betting: pick a marble -->
+  <section id="s-draft" class="hidden">
+    <div class="dhd"><b>Pick your marble</b><span id="dTime"></span></div>
+    <button id="dStick" class="stick hidden"></button>
+    <div class="mgrid" id="dGrid"></div>
+    <button id="dDesign"></button>
+    <p class="center dim" style="font-size:14px; font-weight:600">One backer per marble. Don't pick and you sit this one out.</p>
+  </section>
+
+  <!-- betting: mini-games -->
+  <section id="s-games" class="hidden">
+    <div class="card">
+      <div class="ghd"><b id="gName"></b><span id="gPay"></span></div>
+      <div id="gHelp"></div>
+      <div class="gtime"><div id="gBar"></div></div>
+      <div id="gBox"></div>
+      <div id="gChips"></div>
+    </div>
+  </section>
+
+  <!-- betting: shop -->
+  <section id="s-shop" class="hidden">
+    <div class="card"><div class="label">Power-ups</div><div class="dim" id="shHold" style="font-weight:600; font-size:14px; margin-bottom:12px"></div><div class="sgrid" id="shGrid"></div></div>
+    <div class="card"><div class="label">Drink for coins</div><div class="sgrid" id="shDrinks"></div><div class="dim" style="font-weight:600; font-size:13px; margin-top:10px">Any drink counts, water included.</div></div>
+  </section>
+
+  <!-- betting: stats -->
+  <section id="s-stats" class="hidden">
+    <div class="card"><div class="label">You tonight</div><div id="stMe"></div><div class="dim center" id="stLoyal" style="font-weight:600; font-size:14px; margin-top:10px"></div></div>
+    <div class="card"><div class="label">Leaderboard</div><div id="stRows"></div></div>
+    <div class="card hidden" id="stFormCard"><div class="label">Marble form, latest race first</div><div id="stForm"></div></div>
+  </section>
+
+  <!-- betting: chat -->
+  <section id="s-chat" class="hidden">
+    <div class="card"><div class="chbox"><input id="chIn" maxlength="120" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="primary" id="chSend">Send</button></div><div id="chQuick"></div><div class="dim" style="font-weight:600; font-size:13px; margin-top:10px">Messages show on the TV too.</div></div>
+    <div class="card"><div id="chLog"></div></div>
   </section>
 
   <!-- countdown -->
@@ -193,13 +242,7 @@
       <div class="bar" id="steerBar"><i id="steerDot"></i></div>
       <div class="row2"><span id="steerHint">Tilt to steer</span><button id="recenter">Re-centre</button></div>
     </div>
-    <div class="actions">
-      <button class="power hidden" id="powerBtn"><span class="pi" id="powerIcon">💨</span><span><b id="powerName"></b><small id="powerDesc"></small></span></button>
-      <div class="boostwrap" id="boostWrap">
-        <button class="boost" id="boostBtn">BOOST<small id="boostSub"></small></button>
-        <div class="pips" id="pips"></div>
-      </div>
-    </div>
+    <button class="primary hidden" id="dipBtn">🎲 Give me a marble</button>
     <div class="pick-toast" id="pickToast"></div>
     <p class="center dim" id="raceNote"></p>
   </section>
@@ -214,8 +257,19 @@
     <div id="pickArea"></div>
     <div class="card hidden" id="myDamage"></div>
     <div class="card hidden" id="allDamage"></div>
+    <p class="center hidden"><button id="outBtn"></button></p>
   </section>
 </main>
+
+<!-- the race buttons: shop box, vape box, jump, boost -->
+<div id="strip" class="hidden">
+  <button id="shopBtn" class="hidden"><span class="tag">SHOP</span><span class="pi" id="shopIcon"></span><b id="shopName"></b></button>
+  <button id="powerBtn"><span class="tag">VAPE</span><span class="pi" id="powerIcon">💨</span><b id="powerName"></b></button>
+  <button id="jumpBtn"><span class="pi">⤴️</span><b>Jump</b><small id="jumpSub"></small></button>
+  <button id="boostBtn"><span class="pi">⚡</span><b>Boost</b><span class="pips" id="pips"></span></button>
+</div>
+<div id="tabs" class="hidden"></div>
+<div id="mnPhone" class="hidden"><div id="mnPhoneN"></div><div id="mnPhoneT"></div></div>
 
 <div class="dock hidden" id="dock"><button id="dockBtn"></button></div>
 <div class="paused hidden" id="pausedOverlay"><div><div style="font-size:64px">⏸</div><div class="verdict" style="font-size:34px">Paused</div><div class="dim" style="font-weight:700">The host paused the race. Hang tight!</div></div></div>
@@ -250,7 +304,10 @@ import { SKINS, SKIN_BY_ID, skinPreview, registerCustomSkin, customSkinId, isCus
 import { buildTrackFromSeed, THEMES, DS, MARBLE_R } from './js/host/track.js';
 import { gateAmp } from './js/host/sim.js';
 import { HATS } from './js/hats.js';
+import { POWERS } from './js/powers.js';
 import { PhoneNet, detectLocalServer } from './js/net.js';
+import { createPartyPhone } from './js/phone/party.js';
+import { stomperLift, drawbridgeLift, wreckerAngle, geyserJet } from './js/host/track.js';
 
 const $ = (id) => document.getElementById(id);
 // arriving from the plain link via "switch to secure link": keep the same player
@@ -285,9 +342,10 @@ function onMsg(m) {
   else if (m.t === 'kicked') { view = null; showJoin(); setConn('You were removed from the game. Join again any time.'); }
   else if (m.t === 'view') { view = m; if (m.field) radarField(m.field); render(); }
   else if (m.t === 'pos') radarPos(m);
+  else pp.onMsg(m);
 }
 
-const sections = ['s-join', 's-lobby', 's-count', 's-race', 's-results'];
+const sections = ['s-join', 's-lobby', 's-draft', 's-count', 's-race', 's-results', 's-games', 's-shop', 's-stats', 's-chat'];
 function showSection(id) { for (const s of sections) $(s).classList.toggle('hidden', s !== id); }
 function dock(text, cls, onclick) {
   const b = $('dockBtn');
@@ -295,9 +353,15 @@ function dock(text, cls, onclick) {
   b.textContent = text || ''; b.className = cls || ''; b.onclick = onclick;
 }
 
+// betting mode: tabs, mini-games, shop, stats and chat
+const pp = createPartyPhone({ send, buzz, showSection, dock, rerender: () => { if (view) render(); } });
+$('leaveBtn').onclick = () => { if (confirm('Leave the game? Your coins and points are kept if you come back.')) { send({ t: 'leave' }); lastPhase = null; } };
+$('dipBtn').onclick = () => { send({ t: 'dip' }); buzz([30, 30, 60]); };
+
 function showJoin() {
+  $('strip').classList.add('hidden'); $('tabs').classList.add('hidden'); $('purse').classList.add('hidden'); document.body.classList.remove('bet', 'strip');
   showSection('s-join'); dock(null);
-  $('name').value = localStorage.getItem('mm:name') || '';
+  if (!$('name').value) $('name').value = localStorage.getItem('mm:name') || ''; // never wipe what's being typed
 }
 $('joinBtn').onclick = () => {
   const name = $('name').value.trim().slice(0, 16);
@@ -316,6 +380,11 @@ function render() {
   if (!v.you.joined) { if (lastPhase !== 'join') showJoin(); lastPhase = 'join'; return; }
   const phaseChanged = v.phase !== lastPhase;
   lastPhase = v.phase;
+  if (phaseChanged) { resSig = ''; if (v.phase === 'countdown') { lastPickCount = null; } }
+  const elsewhere = pp.update(v); // on another tab: that's already drawn
+  renderStrip();
+  if (elsewhere) return;
+  if (v.phase === 'draft') { if (pp.designing) renderLobby(); else pp.renderDraft(); return; }
   if (v.phase === 'lobby') renderLobby(phaseChanged);
   else if (v.phase === 'countdown') renderCount();
   else if (v.phase === 'race' || v.phase === 'finishing') renderRace();
@@ -325,7 +394,7 @@ function render() {
 function renderLobby() {
   showSection('s-lobby');
   const v = view;
-  $('meImg').src = v.you.thumb || skinPreview(v.you.skin, 168);
+  $('meImg').src = pp.pic(v.you.skin, 168);
   $('meName').textContent = v.you.name;
   $('meSkin').textContent = skinName(v.you.skin) + (v.track ? ' · next: ' + v.track.name : '');
   const grid = $('skins');
@@ -346,12 +415,12 @@ function renderLobby() {
   const taken = new Set(v.taken);
   for (const d of grid.children) { d.classList.toggle('sel', d.dataset.id === v.you.skin || (d.dataset.id === 'photo' && isCustomSkin(v.you.skin))); d.classList.toggle('taken', taken.has(d.dataset.id)); }
   const cam = grid.querySelector('.photo .cam');
-  if (v.you.photoThumb) cam.innerHTML = `<img src="${v.you.photoThumb}" alt="" style="width:100%">`;
+  if (v.you.hasPhoto) cam.innerHTML = `<img src="${pp.pic(customSkinId(pid), 128)}" alt="" style="width:100%">`;
   const pl = $('plist'); pl.textContent = '';
   for (const p of v.players) {
     const e = document.createElement('div'); e.className = 'pl' + (p.ready ? ' r' : '') + (p.connected ? '' : ' off');
     e.innerHTML = '<img alt=""><span></span>';
-    e.querySelector('img').src = p.thumb || skinPreview(p.skin, 44);
+    e.querySelector('img').src = pp.pic(p.skin, 44);
     e.querySelector('span').textContent = p.name + (p.you ? ' (you)' : '');
     pl.appendChild(e);
   }
@@ -367,6 +436,10 @@ function renderLobby() {
   const hat = HATS.find((h) => h.id === v.you.hat);
   $('meHat').textContent = hat && hat.id !== 'none' ? hat.icon : '';
   renderTiltCard();
+  pp.designUi();
+  $('leaveBtn').parentElement.classList.toggle('hidden', pp.designing);
+  if (pp.designing) { dock('SAVE MY MARBLE', 'primary', () => { pp.saveDesign(); pp.designing = false; render(); window.scrollTo(0, 0); }); return; }
+  if (v.mode === 'betting' && !v.you.ready) { dock("I'M READY", 'primary', () => { pp.saveDesign(); send({ t: 'ready', v: true }); buzz(25); }); return; }
   dock(v.you.ready ? "READY ✓  (tap to undo)" : "I'M READY", v.you.ready ? 'ready-on' : 'primary', () => { send({ t: 'ready', v: !v.you.ready }); buzz(25); });
 }
 
@@ -383,41 +456,58 @@ function renderRace() {
   showSection('s-race'); dock(null);
   const r = view.race || {};
   if (r.spectator) {
-    $('placeN').textContent = '👀'; $('placeOf').textContent = "You're watching this one — you'll be in the next race.";
-    $('boostWrap').classList.add('hidden'); return;
+    $('placeN').textContent = '👀'; $('progBar').style.width = '0'; $('statusLine').textContent = ''; $('steerBox').classList.add('hidden');
+    $('placeOf').textContent = view.dip ? 'There are free marbles out there. Grab one and jump in.' : view.mode === 'betting' ? "You're watching. Win coins in Games and pick a marble for the next race." : "You're watching this one. You're in the next race.";
+    $('dipBtn').classList.toggle('hidden', !view.dip); $('raceNote').textContent = ''; return;
   }
+  $('dipBtn').classList.add('hidden');
   $('placeN').textContent = ordinal(r.place);
   $('placeOf').textContent = r.finished ? `Finished · of ${r.total}` : `of ${r.total}`;
   $('progBar').style.width = (r.progress * 100).toFixed(1) + '%';
-  const showBoost = view.boostsOn && !r.finished;
-  $('boostWrap').classList.toggle('hidden', !showBoost);
   $('steerBox').classList.toggle('hidden', !view.tilt || r.finished);
-  $('boostBtn').classList.toggle('small', !!r.pickupsOn);
-  renderPower(r);
+  $('statusLine').textContent = r.status || '';
   $('steerHint').textContent = tilt.got ? 'Tilt to steer' : 'Drag the bar to steer';
-  $('raceNote').textContent = r.finished ? (r.place === 1 ? '🏆 You won! Get ready to pick a victim…' : 'Waiting for the others…') : (!view.boostsOn ? 'Boosts are off this race — just cheer!' : '');
-  if (showBoost) {
-    const cooling = r.cd > 0.05 || performance.now() < boostLocal;
-    $('boostBtn').disabled = r.boosts <= 0 || cooling;
-    $('boostSub').textContent = r.boosts <= 0 ? 'all used' : cooling ? 'recharging…' : `${r.boosts} left`;
-    const pips = $('pips'); pips.textContent = '';
-    for (let i = 0; i < r.maxBoosts; i++) { const p = document.createElement('i'); if (i < r.boosts) p.className = 'on'; pips.appendChild(p); }
+  $('raceNote').textContent = r.finished ? (r.place === 1 ? '🏆 You won! Get ready to pick a victim…' : 'Home safe. Waiting for the others…') : '';
+}
+// the buttons along the bottom work from any tab while your marble is racing
+function renderStrip() {
+  const v = view, r = v.race || {}, on = (v.phase === 'race' || v.phase === 'finishing') && !r.spectator && !r.finished && r.place;
+  $('strip').classList.toggle('hidden', !on); document.body.classList.toggle('strip', !!on);
+  if (!on) return;
+  const B = v.mode === 'betting' ? v.bet : null, sb = $('shopBtn');
+  sb.classList.toggle('hidden', !B);
+  if (B) {
+    const it = B.item && POWERS[B.item];
+    sb.classList.toggle('has', !!it); sb.disabled = !!it && performance.now() < shopLocal;
+    sb.style.background = it ? `linear-gradient(160deg, ${it.color}, #2a1d5a 90%)` : ''; $('shopIcon').textContent = it ? it.icon : '🛒'; $('shopName').textContent = it ? it.name : 'Buy one';
+  }
+  renderPower(r);
+  $('jumpSub').textContent = B ? '1 🪙' : ''; $('jumpBtn').disabled = B && B.coins < 1;
+  $('boostBtn').classList.toggle('hidden', !v.boostsOn);
+  if (v.boostsOn) {
+    $('boostBtn').disabled = r.boosts <= 0 || r.cd > 0.05 || performance.now() < boostLocal;
+    const pips = $('pips'); if (pips.dataset.n !== String(r.boosts)) { pips.dataset.n = r.boosts; pips.textContent = ''; for (let i = 0; i < r.maxBoosts; i++) { const p = document.createElement('i'); if (i < r.boosts) p.className = 'on'; pips.appendChild(p); } }
   }
 }
+let shopLocal = 0;
+$('shopBtn').addEventListener('pointerdown', (e) => {
+  e.preventDefault(); if ($('shopBtn').disabled) return;
+  if (!view.bet?.item) { pp.go('shop'); return; }
+  send({ t: 'item' }); buzz([20, 20, 80]); shopLocal = performance.now() + 700; $('shopBtn').disabled = true;
+});
+$('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if ($('jumpBtn').disabled) return; send({ t: 'jump' }); buzz(20); });
 // ---------------- power-ups ----------------
 let lastPickCount = null, powerLocal = 0, toastTimer = null;
 function renderPower(r) {
   const btn = $('powerBtn');
-  btn.classList.toggle('hidden', !r.pickupsOn || r.finished);
-  $('statusLine').textContent = r.status || '';
+  btn.classList.toggle('hidden', !r.pickupsOn);
   if (!r.pickupsOn) return;
   const pw = r.power;
   btn.classList.toggle('has', !!pw);
   btn.disabled = !pw || performance.now() < powerLocal;
-  btn.style.background = pw ? `linear-gradient(135deg, ${pw.color}, #2a1d5a 85%)` : '';
+  btn.style.background = pw ? `linear-gradient(160deg, ${pw.color}, #2a1d5a 90%)` : '';
   $('powerIcon').textContent = pw ? pw.icon : '💨';
-  $('powerName').textContent = pw ? pw.name : 'No power-up';
-  $('powerDesc').textContent = pw ? `Tap to use · ${pw.desc}` : 'Roll through a vape to grab one';
+  $('powerName').textContent = pw ? pw.name : 'Empty';
   if (lastPickCount !== null && r.pickCount > lastPickCount && pw) {
     $('pickToast').textContent = r.replaced ? `Swapped ${r.replaced.icon} ${r.replaced.name} for ${pw.icon} ${pw.name}` : `💨 Got ${pw.icon} ${pw.name}!`;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('pickToast').textContent = ''; }, 3000);
@@ -441,12 +531,19 @@ $('boostBtn').addEventListener('pointerdown', (e) => {
   $('boostBtn').disabled = true;
 });
 
+let resSig = '';
 function renderResults(changed) {
   showSection('s-results');
   const R = view.results; if (!R) return;
+  // the dock's countdown ticks every second; everything else only redraws when it changes, so taps never get lost
+  if (R.done) dock(R.nextIn != null ? (view.you.ready ? `READY ✓  Next race in ${R.nextIn}s` : `I'M READY  (next race in ${R.nextIn}s)`) : view.you.ready ? 'READY ✓ — waiting for others' : 'READY FOR NEXT RACE', view.you.ready ? 'ready-on' : 'primary', () => send({ t: 'ready', v: !view.you.ready }));
+  else dock(null);
+  const sig = JSON.stringify([R, view.you.out]).replace(/"nextIn":\d+/, '');
+  if (sig === resSig) return; resSig = sig;
   if (changed) buzz([60, 40, 60]);
   $('resPlace').textContent = R.place ? ordinal(R.place) + ' of ' + R.total : '—';
-  $('resWinner').textContent = R.winner ? `${R.winner} won the race` : '';
+  $('resWinner').textContent = (R.winner ? `${R.winner} won the race` : '') + (R.paid ? ` · you won ${R.paid} 🪙` : '');
+  $('outBtn').textContent = view.you.out ? "I'm back in" : 'Sit out the next one'; $('outBtn').parentElement.classList.toggle('hidden', view.mode === 'betting');
   const pa = $('pickArea'); pa.textContent = '';
   for (const pick of R.picks) {
     const c = document.createElement('div'); c.className = 'card';
@@ -457,7 +554,7 @@ function renderResults(changed) {
     for (const o of pick.options) {
       const b = document.createElement('button');
       b.innerHTML = '<img alt=""><span></span>';
-      b.querySelector('img').src = o.thumb || skinPreview(o.skin, 64);
+      b.querySelector('img').src = pp.pic(o.skin, 64);
       b.querySelector('span').textContent = o.name;
       b.onclick = () => { send({ t: 'pick', target: o.pid }); buzz(50); };
       opts.appendChild(b);
@@ -482,13 +579,12 @@ function renderResults(changed) {
     for (const x of R.allDamage) {
       const row = document.createElement('div'); row.className = 'row';
       row.innerHTML = '<img alt=""><b></b><span></span>';
-      row.querySelector('img').src = x.thumb || skinPreview(x.skin, 60);
+      row.querySelector('img').src = pp.pic(x.skin, 60);
       row.querySelector('b').textContent = x.name;
       row.querySelector('span').textContent = '🍺'.repeat(x.drinks) + '🥃'.repeat(x.sips);
       ad.appendChild(row);
     }
-    dock(view.you.ready ? 'READY ✓ — waiting for others' : 'READY FOR NEXT RACE', view.you.ready ? 'ready-on' : 'primary', () => send({ t: 'ready', v: !view.you.ready }));
-  } else { md.dataset.shown = ''; dock(null); }
+  } else md.dataset.shown = '';
 }
 
 // ---------------- tilt steering ----------------
@@ -669,7 +765,7 @@ function radarField(f) {
   const key = `${f.track.seed}:${f.track.theme}:${f.track.lengthKey}`;
   if (key !== radar.key) {
     radar.key = key;
-    radar.track = buildTrackFromSeed(f.track.seed, f.track.theme, f.track.lengthKey);
+    radar.track = buildTrackFromSeed(f.track.seed, f.track.theme, f.track.lengthKey, f.track.banned);
     radar.pos = null; radar.disp = [];
   }
   radar.field = f;
@@ -707,7 +803,8 @@ function drawRadar() {
     radar.simT = P.st + (performance.now() - radar.recvAt) / 1000;
   }
   const meIdx = f.marbles.findIndex((m) => m.you);
-  const me = radar.disp[meIdx] || radar.disp[0] || { s: 5, u: 0 };
+  // no marble of your own: ride along with the leader
+  const me = radar.disp[meIdx] || radar.disp.reduce((a, b) => (!a || b.s > a.s ? b : a), null) || { s: 5, u: 0 };
 
   // view transform: forward = up
   const at = (s) => smp[Math.max(0, Math.min(smp.length - 1, Math.round(s / DS)))];
@@ -791,13 +888,6 @@ function drawRadar() {
     const [x1, y1] = pt(g.s, u + g.w / 2), [x2, y2] = pt(g.s, u - g.w / 2);
     ctx.strokeStyle = '#ffd400'; ctx.lineWidth = Math.max(4, g.d * scale); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
-  // pinball bumpers
-  for (const b of tr.bumpers || []) {
-    if (b.s < s0 || b.s > s1) continue;
-    const [x, y] = pt(b.s, b.u);
-    ctx.beginPath(); ctx.arc(x, y, Math.max(4, b.r * scale), 0, 7); ctx.fillStyle = hex(T.accent); ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#ffe14d'; ctx.stroke();
-  }
   // windmills (they spin with race time)
   for (const w of tr.windmills || []) {
     if (w.s < s0 - 4 || w.s > s1 + 4) continue;
@@ -822,6 +912,22 @@ function drawRadar() {
     const [x1, y1] = pt(tp.s, hw * 0.95), [x2, y2] = pt(tp.s, -hw * 0.95);
     ctx.strokeStyle = '#1e88ff'; ctx.lineWidth = Math.max(6, 1.4 * scale); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
+  // party parts
+  const ring = (s, u, r, c, w = 3) => { const [x, y] = pt(s, u); ctx.beginPath(); ctx.arc(x, y, r * scale, 0, 7); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke(); };
+  const disc = (s, u, r, c) => { const [x, y] = pt(s, u); ctx.beginPath(); ctx.arc(x, y, r * scale, 0, 7); ctx.fillStyle = c; ctx.fill(); };
+  const label = (s, u, text, px = 15) => { const [x, y] = pt(s, u); ctx.fillStyle = '#fff'; ctx.font = `800 ${px}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(text, x, y + px * 0.35); };
+  const near = (a, b = a) => b > s0 - 2 && a < s1 + 2;
+  for (const d of tr.pipes) if (near(d.sIn, d.sOut)) d.us.forEach((u, i) => { ctx.beginPath(); for (let s = d.sIn; s <= d.sOut; s += 1) { const [x, y] = pt(s, u); s === d.sIn ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.strokeStyle = ['#ff3d7f', '#3de1ff', '#ffd23f'][i]; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.5 * scale; ctx.stroke(); ctx.globalAlpha = 1; label(d.sIn + 1.5, u, '?', 17); });
+  for (const d of tr.cannons) if (near(d.sIn, d.sOut)) { disc(d.sIn + 1.5, 0, 1.4, '#23242c'); ring(d.sOut + 2, 0, 1.5, '#e8152f'); label((d.gap0 + d.gap1) / 2, 0, 'CANNON', 12); }
+  for (const d of tr.stompers) if (near(d.s)) { const up = stomperLift(d, radar.simT); const [x, y] = pt(d.s, d.u); ctx.save(); ctx.translate(x, y); const [x2, y2] = pt(d.s + 1, d.u); ctx.rotate(Math.atan2(y2 - y, x2 - x) + Math.PI / 2); ctx.globalAlpha = 1 - 0.65 * up; ctx.fillStyle = up < 0.4 ? '#ff2b2b' : '#ffd400'; ctx.fillRect((-d.w / 2) * scale, (-d.d / 2) * scale, d.w * scale, d.d * scale); ctx.restore(); }
+  for (const d of tr.cuppong) if (near(d.s, d.sOut)) { const hw = at(d.s).hw; const [x1, y1] = pt(d.s, hw), [x2, y2] = pt(d.s, -hw); ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); for (const c of d.cups) { disc(d.s + c.ds, c.u, 0.95, '#dc1f2e'); ring(d.s + c.ds, c.u, 0.95, '#fff', 2); } }
+  for (const d of tr.whirls) if (near(d.sc - d.R, d.sc + d.R)) { disc(d.sc, 0, d.R, 'rgba(31,143,224,0.8)'); for (const r of [0.8, 0.55, 0.3]) ring(d.sc, 0, d.R * r, 'rgba(255,255,255,0.5)', 2); disc(d.sc, 0, 0.7, '#05060d'); }
+  for (const d of tr.decks) if (near(d.sc - d.R, d.sc + d.R)) { disc(d.sc, 0, d.R, '#0b0b10'); ring(d.sc, 0, d.R * 0.7, 'rgba(255,255,255,0.2)', 1); disc(d.sc, 0, d.R * 0.33, '#ff3d7f'); }
+  for (const d of tr.drawbridges) if (near(d.gap0, d.gap1)) { const up = drawbridgeLift(d, radar.simT) > 0.05; zone(d.gap0, d.gap1, -99, 99, up ? 'rgba(20,10,10,0.8)' : '#8a5a30'); label((d.gap0 + d.gap1) / 2, 0, up ? 'WAIT' : 'GO', 14); }
+  for (const b of tr.belts) zone(b.s0, b.s1, b.u0, b.u1, b.dir > 0 ? 'rgba(40,200,110,0.7)' : 'rgba(220,60,80,0.7)');
+  for (const w of tr.wreckers) if (near(w.s)) disc(w.s, w.L * Math.sin(wreckerAngle(w, radar.simT)), w.r, '#16171d');
+  for (const v of tr.geysers) if (near(v.s)) { const k = geyserJet(v, radar.simT); ring(v.s, v.u, 0.6, '#fff', 2); if (k > 0.1) disc(v.s, v.u, 0.5 + 0.5 * k, 'rgba(210,240,255,0.9)'); }
+  for (const f2 of tr.fans) if (near(f2.s)) { const hw = at(f2.s).hw; for (let k = 0; k < 3; k++) { const q = (radar.simT * 1.1 + k / 3) % 1, u = f2.side * hw * (1 - 2 * q); const [x1, y1] = pt(f2.s - 1.5 + k * 1.5, u), [x2, y2] = pt(f2.s - 1.5 + k * 1.5, u - f2.side * 1.2); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); } disc(f2.s, f2.side * (hw + 0.8), 0.7, '#3de1ff'); }
   // vapes
   if (f.pickupsOn) tr.pickups.forEach((p, i) => {
     if (p.s < s0 || p.s > s1 || (P && P.pk[i] === '0')) return;
@@ -844,6 +950,7 @@ function drawRadar() {
   const r = Math.max(5, MARBLE_R * scale);
   const order = f.marbles.map((m, i) => i).sort((a, b) => (a === meIdx) - (b === meIdx));
   ctx.textAlign = 'center'; ctx.font = '700 10px system-ui';
+  const tags = []; // skip names that would land on top of each other
   for (const i of order) {
     const d = radar.disp[i]; if (!d || d.s < s0 - 2 || d.s > s1 + 2) continue;
     const m = f.marbles[i];
@@ -851,7 +958,7 @@ function drawRadar() {
     ctx.beginPath(); ctx.arc(x, y, i === meIdx ? r * 1.3 : r, 0, 7);
     ctx.fillStyle = m.color; ctx.fill();
     ctx.lineWidth = i === meIdx ? 3 : 1.5; ctx.strokeStyle = i === meIdx ? '#fff' : 'rgba(0,0,0,0.6)'; ctx.stroke();
-    if (i !== meIdx) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillText(m.name, x, y - r - 3); }
+    if (i !== meIdx && !tags.some(([a, b]) => Math.abs(a - x) < 46 && Math.abs(b - y) < 12)) { tags.push([x, y]); ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 2.5; ctx.strokeText(m.name, x, y - r - 3); ctx.fillText(m.name, x, y - r - 3); }
   }
   // what's coming up
   const next = tr.sections.find((sec) => sec.s0 > me.s && !['bend', 'finish'].includes(sec.mod));
@@ -860,6 +967,7 @@ function drawRadar() {
 }
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
+$('outBtn').onclick = () => send({ t: 'out', v: !view.you.out });
 function ordinal(n) { if (!n) return '–'; const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 function buzz(p) { try { navigator.vibrate?.(p); } catch {} }
 

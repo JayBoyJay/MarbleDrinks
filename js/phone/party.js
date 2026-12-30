@@ -1,0 +1,200 @@
+// Betting mode on the phone: the tab bar, picking a marble, mini-games, the
+// shop, stats and chat. The race tab itself (map, countdown, results) lives in
+// play.html, which hands over here for everything else.
+import { SKIN_BY_ID, skinPreview, isCustomSkin, hasCustomSkin } from '../skins.js';
+import { POWERS, PRICES, DRINKS, GAME_PAY, LOYALTY } from '../powers.js';
+import { GAMES, GAME_IDS, createPlayer } from './games.js';
+
+const $ = (id) => document.getElementById(id);
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const TABS = [['race', '🏁', 'Race'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['stats', '📊', 'Stats'], ['chat', '💬', 'Chat']];
+
+export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
+  let v = null, tab = 'race', designing = false, unread = 0, lastPhase = null, draftSig = '', shopSig = '', vouchSig = '';
+  const thumbs = new Map(), asked = new Set();
+  // a picture of any marble; photo marbles are fetched from the race screen once
+  function pic(skin, size = 96) {
+    if (!isCustomSkin(skin)) return skinPreview(SKIN_BY_ID[skin] ? skin : 'ruby', size);
+    if (hasCustomSkin(skin)) return skinPreview(skin, size); // our own, made on this phone
+    if (thumbs.has(skin)) return thumbs.get(skin);
+    if (!asked.has(skin)) { asked.add(skin); send({ t: 'thumb?', skin }); }
+    return skinPreview('chrome', size);
+  }
+
+  // ---------------- tabs ----------------
+  const bar = $('tabs');
+  for (const [id, icon, name] of TABS) {
+    const b = make('button'); b.dataset.t = id; b.innerHTML = '<i></i><span></span><em class="hidden"></em>';
+    b.children[0].textContent = icon; b.children[1].textContent = name; b.onclick = () => go(id); bar.appendChild(b);
+  }
+  function go(id) {
+    if (tab === 'games' && id !== 'games') idle();
+    tab = id; designing = false;
+    if (id === 'chat') { unread = 0; send({ t: 'chatlog' }); }
+    if (id === 'stats') send({ t: 'stats' });
+    if (id === 'games') idle();
+    draftSig = shopSig = ''; window.scrollTo(0, 0); rerender();
+  }
+  setInterval(() => { if (v?.mode === 'betting' && tab === 'stats' && !document.hidden) send({ t: 'stats' }); }, 4000);
+
+  // called with every update from the race screen, before the race tab draws
+  function update(view) {
+    v = view; const on = v.mode === 'betting' && v.you?.joined;
+    document.body.classList.toggle('bet', on);
+    $('tabs').classList.toggle('hidden', !on); $('purse').classList.toggle('hidden', !on);
+    if (!on) { $('vouch').textContent = ''; vouchSig = ''; lastPhase = v.phase; return false; }
+    // picking a marble and the results need the race tab, so jump there when they start
+    if (v.phase !== lastPhase) { if (['draft', 'results'].includes(v.phase) && tab !== 'race') { go2race(); } if (v.phase !== 'draft' && v.phase !== 'lobby') designing = false; lastPhase = v.phase; }
+    for (const b of bar.children) { b.classList.toggle('on', b.dataset.t === tab); if (b.dataset.t === 'chat') { const e = b.querySelector('em'); e.textContent = unread > 9 ? '9+' : unread; e.classList.toggle('hidden', !unread); } }
+    const B = v.bet;
+    $('pCoins').textContent = B.coins;
+    $('pMult').textContent = '×' + B.mult; $('pMult').classList.toggle('hot', B.mult > 1);
+    const r = v.race;
+    $('pWho').textContent = v.phase === 'draft' ? (v.draft.mine ? '✓ ' + (v.draft.field.find((m) => m.id === v.draft.mine)?.name || '') : `Pick a marble: ${v.draft.t}s`)
+      : B.marble ? B.marble.name + (r?.place ? ` · ${ord(r.place)}` : '') : v.phase === 'lobby' ? v.you.name : 'No marble';
+    renderVouch(B);
+    if (tab === 'race') return false; // play.html draws this one
+    dock(null);
+    showSection('s-' + tab);
+    if (tab === 'shop') renderShop(B);
+    if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult)} 🪙 per pass` + (B.mult > 1 ? ` (×${B.mult} loyalty)` : '');
+    return true;
+  }
+  function go2race() { idle(); tab = 'race'; draftSig = ''; buzz([40, 40, 80]); }
+  const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+  // ---------------- pick a marble ----------------
+  function renderDraft() {
+    showSection('s-draft'); dock(null);
+    const D = v.draft, B = v.bet;
+    $('dTime').textContent = D.t; $('dTime').classList.toggle('hurry', D.t < 8);
+    const sig = JSON.stringify([D.field, D.mine, B.last, B.streak, thumbs.size]);
+    if (sig === draftSig) return; draftSig = sig;
+    const again = D.field.find((m) => m.id === B.last);
+    const st = $('dStick'); st.classList.toggle('hidden', !again || (again.owner && D.mine !== again.id));
+    if (again) {
+      const next = LOYALTY[Math.min(LOYALTY.length, B.streak + 1) - 1];
+      st.className = 'stick' + (D.mine === again.id ? ' on' : ''); st.innerHTML = '<img alt=""><div><b></b><small></small></div><em></em>';
+      st.querySelector('img').src = pic(again.skin, 128); st.querySelector('b').textContent = D.mine === again.id ? `You're on ${again.name}` : `Stick with ${again.name}`;
+      st.querySelector('small').textContent = `${B.streak + 1} races in a row`; st.querySelector('em').textContent = '×' + next;
+      st.onclick = () => { send({ t: 'claim', id: again.id }); buzz(25); };
+      if (again.owner && D.mine !== again.id) st.classList.add('hidden');
+    }
+    const g = $('dGrid'); g.textContent = '';
+    for (const m of D.field) {
+      const mine = m.id === D.mine, c = make('button', 'mcard' + (mine ? ' mine' : m.owner ? ' gone' : ''));
+      c.innerHTML = '<img alt=""><div><b></b><small></small></div>';
+      c.querySelector('img').src = pic(m.skin); c.querySelector('b').textContent = m.name;
+      c.querySelector('small').textContent = mine ? 'Yours. Tap to drop' : m.owner ? m.owner : m.form.length ? 'Last ' + m.form.slice(0, 4).join('·') : m.by ? 'by ' + m.by : 'New';
+      c.disabled = !!m.owner && !mine; c.onclick = () => { send({ t: 'claim', id: m.id }); buzz(25); };
+      g.appendChild(c);
+    }
+    $('dDesign').textContent = B.design ? `🎨 Change my marble (${B.design.name})` : '🎨 Design my own marble';
+  }
+  $('dDesign').onclick = () => { designing = true; rerender(); window.scrollTo(0, 0); };
+  // the design screen is the lobby screen with a name box
+  function saveDesign() { send({ t: 'design', name: $('mName').value.trim() }); buzz([25, 25]); }
+  $('mName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('mName').blur(); saveDesign(); } });
+  function designUi() {
+    const on = v.mode === 'betting';
+    $('nameCard').classList.toggle('hidden', !on); $('skinLabel').textContent = on ? 'Design your marble' : 'Pick your marble';
+    if (on && v.bet.design && !$('mName').value && document.activeElement !== $('mName')) $('mName').value = v.bet.design.name;
+  }
+
+  // ---------------- mini-games ----------------
+  let current = null, choice = null, lastId = null, nextT = null;
+  const player = createPlayer($('gBox'), $('gBar'), (ok, msg) => {
+    if (ok) send({ t: 'game', id: current }); buzz(ok ? [20, 30, 50] : 120);
+    blip(ok);
+    const o = make('div', 'g-result ' + (ok ? 'ok' : 'no')); o.append(make('b', '', ok ? 'Passed!' : msg || 'Missed'), make('small', '', ok ? msg || '' : 'No coins this time')); $('gBox').appendChild(o);
+    nextT = setTimeout(play, ok ? 1000 : 1200);
+  });
+  function idle() {
+    clearTimeout(nextT); player.stop(); current = null;
+    $('gName').textContent = choice ? GAMES[choice].name : 'Mini-games'; $('gHelp').textContent = 'Pass one to win coins. They keep coming until you leave.';
+    const box = $('gBox'); box.textContent = ''; const b = make('button', 'primary g-play', '▶ Play'); b.onclick = play; box.appendChild(b);
+  }
+  function play() {
+    clearTimeout(nextT); if (tab !== 'games') return;
+    const pool = GAME_IDS.filter((g) => g !== lastId); current = choice || pool[Math.floor(Math.random() * pool.length)]; lastId = current;
+    $('gName').textContent = `${GAMES[current].icon} ${GAMES[current].name}`; $('gHelp').textContent = GAMES[current].help;
+    player.start(current);
+  }
+  const chips = $('gChips');
+  for (const id of [null, ...GAME_IDS]) { const b = make('button', 'gchip' + (id ? '' : ' on'), id ? `${GAMES[id].icon} ${GAMES[id].name}` : '🎲 Mix it up'); b.onclick = () => { choice = id; for (const x of chips.children) x.classList.toggle('on', x === b); play(); }; chips.appendChild(b); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && tab === 'games') idle(); });
+
+  let actx = null;
+  function blip(ok) { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.type = 'triangle'; o.frequency.setValueAtTime(ok ? 880 : 220, t); if (ok) o.frequency.setValueAtTime(1320, t + 0.08); g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28); o.connect(g).connect(actx.destination); o.start(); o.stop(t + 0.3); } catch { /* no sound */ } }
+
+  // ---------------- shop ----------------
+  function renderShop(B) {
+    const sig = JSON.stringify([B.coins, B.item, B.tilt, B.asking, B.waits.sip > 0 ? Math.ceil(B.waits.sip / 5) : 0, Math.ceil(B.waits.skull / 5)]);
+    if (sig === shopSig) return; shopSig = sig;
+    $('shHold').textContent = B.item ? `In your shop box: ${POWERS[B.item].icon} ${POWERS[B.item].name}. Use it during the race, then buy another.` : 'What you buy waits in your shop box, separate from your vape.';
+    const g = $('shGrid'); g.textContent = '';
+    for (const [key, price] of Object.entries(PRICES)) {
+      if (key === 'scramble' && !B.tilt) continue;
+      const P = POWERS[key], b = make('button', 'buy' + (B.item === key ? ' held' : '')); b.style.setProperty('--c', P.color);
+      b.innerHTML = '<i></i><b></b><small></small><em></em>'; b.children[0].textContent = P.icon; b.children[1].textContent = P.name; b.children[2].textContent = P.desc; b.children[3].textContent = `${price} 🪙`;
+      b.disabled = !!B.item || B.coins < price; b.onclick = () => { send({ t: 'buy', key }); buzz(30); }; g.appendChild(b);
+    }
+    const d = $('shDrinks'); d.textContent = '';
+    for (const [kind, K] of Object.entries(DRINKS)) {
+      const w = B.waits[kind], b = make('button', 'buy drink'); b.innerHTML = '<i></i><b></b><small></small><em></em>';
+      b.children[0].textContent = K.icon; b.children[1].textContent = kind === 'sip' ? 'I took a sip' : 'I skulled one';
+      b.children[2].textContent = B.asking === kind ? 'Waiting for someone to approve it…' : w > 0 ? `Again in ${w > 90 ? Math.ceil(w / 60) + ' min' : w + ' s'}` : 'Someone else has to approve it';
+      b.children[3].textContent = `+${K.coins} 🪙`; b.disabled = !!B.asking || w > 0; b.onclick = () => { send({ t: 'drink', kind }); buzz(30); }; d.appendChild(b);
+    }
+  }
+  function renderVouch(B) {
+    const sig = B.vouch.map((d) => d.id).join(); if (sig === vouchSig) return; if (sig) buzz([60, 50, 60]); vouchSig = sig;
+    const box = $('vouch'); box.textContent = '';
+    for (const d of B.vouch) {
+      const c = make('div', 'vcard'); c.append(make('b', '', `${DRINKS[d.kind].icon} Did ${d.name} ${d.kind === 'skull' ? 'skull their drink' : 'take a sip'}?`));
+      const y = make('button', 'yes', 'Yes, saw it'), n = make('button', '', 'No');
+      y.onclick = () => { send({ t: 'vouch', id: d.id, ok: true }); c.remove(); buzz(30); }; n.onclick = () => { send({ t: 'vouch', id: d.id, ok: false }); c.remove(); };
+      const r = make('div', 'vrow'); r.append(y, n); c.append(r); box.append(c);
+    }
+  }
+
+  // ---------------- stats and chat ----------------
+  function renderStats(s) {
+    const M = s.me; $('stMe').textContent = '';
+    for (const [k, x] of [['Loyalty', `×${M.mult}`], ['Coins won', M.earned], ['Games passed', M.games], ['Races', M.races]]) { const d = make('div'); d.append(make('b', '', x), make('small', '', k)); $('stMe').append(d); }
+    $('stLoyal').textContent = M.marble ? `Backing ${M.marble}, ${M.streak} ${M.streak === 1 ? 'race' : 'races'} running.` : 'Back the same marble race after race and your coins grow faster.';
+    const t = $('stRows'); t.textContent = '';
+    s.rows.forEach((r, i) => { const d = make('div', 'srow' + (r.you ? ' you' : '')); const img = make('img'); img.alt = ''; img.src = pic(r.skin, 60); d.append(make('i', '', i + 1), img, make('b', '', r.name), make('span', '', `${r.pts} pts`), make('span', 'gold', `${r.coins} 🪙`), make('span', '', `🍺${r.drinks} 🥃${r.sips}`)); t.append(d); });
+    const f = $('stForm'); f.textContent = ''; $('stFormCard').classList.toggle('hidden', !s.form.length);
+    for (const m of s.form) { const d = make('div', 'srow'); const img = make('img'); img.alt = ''; img.src = pic(m.skin, 60); d.append(img, make('b', '', m.name), make('span', '', m.form.join(' · ')), make('span', 'gold', m.wins ? `🏆${m.wins}` : '')); f.append(d); }
+  }
+  const log = $('chLog');
+  function addChat(m) { const d = make('div', 'cmsg' + (m.pid === localStorage.getItem('mm:pid') ? ' me' : '')); const img = make('img'); img.alt = ''; img.src = m.skin ? pic(m.skin, 60) : pic('custom:' + m.pid, 60); const w = make('div'); w.append(make('b', '', m.name), make('span', '', m.text)); d.append(img, w); log.prepend(d); while (log.children.length > 60) log.lastChild.remove(); }
+  const say = (text) => { text = text.trim(); if (text) { send({ t: 'chat', text }); buzz(15); } };
+  $('chSend').onclick = () => { say($('chIn').value); $('chIn').value = ''; };
+  $('chIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('chSend').click(); });
+  for (const q of ['🔥', '😂', '🍺', '💀', 'Skull!', 'Rigged!', "Let's go!", 'Drink up']) { const b = make('button', 'gchip', q); b.onclick = () => say(q); $('chQuick').append(b); }
+
+  // ---------------- messages ----------------
+  let toastT = null;
+  function toast(text, kind = '') { const t = $('note'); t.textContent = text; t.className = 'note-toast show ' + kind; clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), kind === 'drink' ? 6000 : 2800); if (kind === 'drink') buzz([200, 80, 200]); }
+  let mnT = null;
+  function midnight(m) {
+    clearInterval(mnT); const box = $('mnPhone'); box.classList.toggle('hidden', m.left == null); if (m.left == null) return;
+    const at = performance.now() + m.left * 1000; let was = null;
+    mnT = setInterval(() => { const l = Math.ceil((at - performance.now()) / 1000); if (l === was) return; was = l; if (l <= 10 && l > 0) buzz(60); if (l === 0) buzz([300, 100, 300, 100, 500]); $('mnPhoneN').textContent = l > 0 ? l : m.year; $('mnPhoneT').textContent = l > 0 ? 'to midnight' : 'Happy New Year! 🥂'; box.classList.toggle('boom', l <= 0); if (l < -50) { clearInterval(mnT); box.classList.add('hidden'); } }, 80);
+  }
+  function onMsg(m) {
+    if (m.t === 'note') toast(m.text, m.kind);
+    else if (m.t === 'gain') { if (v?.bet) v.bet.coins = m.coins; $('pCoins').textContent = m.coins; const s = $('gBox').querySelector('.g-result.ok small'); if (s) s.textContent = `+${m.n} 🪙`; const p = $('pCoins').parentElement; p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
+    else if (m.t === 'chat') { addChat(m.m); if (tab !== 'chat' && m.m.pid !== localStorage.getItem('mm:pid')) { unread++; if (v) update(v); } }
+    else if (m.t === 'chatlog') { log.textContent = ''; m.list.forEach(addChat); }
+    else if (m.t === 'stats') renderStats(m);
+    else if (m.t === 'thumb') { if (m.data) { thumbs.set(m.skin, m.data); draftSig = ''; if (v) rerender(); } }
+    else if (m.t === 'midnight') midnight(m);
+    else return false;
+    return true;
+  }
+
+  return { update, onMsg, renderDraft, designUi, saveDesign, pic, get designing() { return designing; }, set designing(x) { designing = x; }, get tab() { return tab; }, go };
+}

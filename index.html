@@ -160,6 +160,7 @@
     #results { grid-template-columns: 1fr; overflow: auto; }
   }
 </style>
+<link rel="stylesheet" href="css/tv.css">
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -168,23 +169,30 @@
 <div id="lobby">
   <div class="join panel">
     <div class="logo">Marble <span>Mayhem</span></div>
+    <div class="modeseg" id="modeSeg"><button data-v="betting">🎲 Betting</button><button data-v="race">🏁 Racing</button></div>
     <div class="label">Scan to join with your phone</div>
     <div class="qr" id="qr"></div>
     <div class="url" id="url">…</div>
     <div class="note" id="netnote">Phones must be on the same Wi-Fi as this computer.</div>
     <div class="settings">
-      <span>CPU marbles</span>
-      <span class="stepper"><button data-bots="-1">−</button><b id="botCount">3</b><button data-bots="1">+</button></span>
+      <span id="botRow">CPU marbles</span>
+      <span class="stepper" id="botRow2"><button data-bots="-1">−</button><b id="botCount">3</b><button data-bots="1">+</button></span>
       <span>Phone boosts</span>
       <span class="seg" id="boostSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
       <span>Power-ups</span>
       <span class="seg" id="pickSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
       <span>TV camera</span>
-      <span class="seg" id="camSeg"><button data-v="players" title="One view per phone player">Per player</button><button data-v="all" title="Every marble on screen, grouped">All marbles</button><button data-v="broadcast" title="TV-style camera cuts">Broadcast</button></span>
+      <span class="seg" id="camSeg"><button data-v="carousel" title="Leaders below, a rolling strip of marble cams on top">Carousel</button><button data-v="players" title="One view per phone player">Per player</button><button data-v="all" title="Every marble on screen, grouped">All marbles</button><button data-v="broadcast" title="TV-style camera cuts">Broadcast</button></span>
       <span>Tilt steering</span>
       <span class="seg" id="steerSeg"><button data-v="off">Off</button><button data-v="tilt">📱 Tilt</button></span>
+      <span>Next race</span>
+      <span class="seg" id="autoSeg"><button data-v="on" title="Races keep coming on a timer">Automatic</button><button data-v="off">Wait</button></span>
+      <span>Sound effects</span>
+      <span class="vol"><input type="range" id="vol" min="0" max="1" step="0.05" aria-label="Volume"><span class="seg" id="sfxSeg"><button data-v="on">On</button><button data-v="off">Off</button></span></span>
+      <span>Midnight</span>
+      <span class="vol"><button id="mnTest" style="padding:6px 10px;font-size:13px">Rehearse</button><span class="seg" id="mnSeg"><button data-v="on">On</button><button data-v="off">Off</button></span></span>
       <span>Terrain</span>
-      <span class="seg" id="themeSeg"><button data-v="random">🎲</button><button data-v="meadow">🌳</button><button data-v="desert">🌵</button><button data-v="snow">❄️</button><button data-v="lava">🌋</button><button data-v="moon">🌙</button><button data-v="castle">🏰</button><button data-v="candy">🍭</button><button data-v="neon">🌃</button></span>
+      <span class="seg" id="themeSeg"><button data-v="random">🎲</button><button data-v="meadow">🌳</button><button data-v="desert">🌵</button><button data-v="snow">❄️</button><button data-v="lava">🌋</button><button data-v="moon">🌙</button><button data-v="castle">🏰</button><button data-v="candy">🍭</button><button data-v="neon">🌃</button><button data-v="nye" title="New Year's Eve">🎆</button><button data-v="party" title="House Party">🍕</button><button data-v="beach" title="Beach Day">🏖️</button><button data-v="casino" title="Casino Royale">🎰</button><button data-v="graveyard" title="Haunted Graveyard">🎃</button><button data-v="dino" title="Dino Jungle">🦖</button><button data-v="outback" title="Outback">🦘</button></span>
       <span>Track length</span>
       <span class="seg" id="lenSeg"><button data-v="short">Short</button><button data-v="medium">Med</button><button data-v="long">Long</button></span>
     </div>
@@ -198,6 +206,7 @@
       </div>
       <div class="chips" id="trackChips"></div>
       <button id="reroll" style="margin-left:auto">🔀 New track</button>
+      <details class="parts"><summary>Track parts: tap one to ban it</summary><div class="chips" id="partChips"></div></details>
     </div>
     <div class="players panel">
       <div class="startrow">
@@ -223,6 +232,8 @@
       🥈 Second place picks someone to take a <b>sip</b><br>
       🐌 Last place takes a <b>drink</b><br>
       🐢 Second last takes a <b>sip</b><br>
+      <b style="display:inline-block;margin-top:8px">Betting mode</b><br>
+      Back one of 16 marbles, win coins in the phone mini-games, and spend them on power-ups. Stick with the same marble and your coins grow up to <b>3× faster</b>. The best and worst <b>backed</b> marbles settle the drinks.<br>
       <span class="note">Only phone players count (CPU marbles race but never drink). Water counts — play nice.</span>
     </div>
     <div class="booth">
@@ -250,6 +261,19 @@
   </div>
 </div>
 
+<!-- BETTING: PICK A MARBLE -->
+<div id="draft" class="hidden">
+  <div class="dmain panel">
+    <div class="dhead"><div><h2>Pick your marble</h2><div class="where" id="draftTrack"></div></div><div class="dtimer" id="draftTimer">35</div></div>
+    <div class="dgrid" id="draftGrid"></div>
+    <div class="dfoot"><span class="note" id="draftNote"></span><button id="draftMenu">🏠 Main menu</button><button class="primary" id="draftGo">Start now</button></div>
+  </div>
+  <div class="dside">
+    <div class="djoin panel"><div class="label">Scan to play</div><div class="qr" id="qrDraft" style="margin-top:8px"></div><div class="code" id="codeDraft"></div></div>
+    <div class="rich panel"><h3>Coins</h3><div id="richList"></div></div>
+  </div>
+</div>
+
 <!-- RACE HUD -->
 <div id="hud" class="hidden">
   <div class="tl panel"><div class="tn" id="hudTrack"></div><div class="sec" id="hudSection"></div></div>
@@ -262,6 +286,10 @@
   <div class="progress panel"><div class="bar"></div><div class="flag">🏁</div><div id="dots"></div></div>
 </div>
 
+<div id="carousel" class="hidden"></div>
+<div id="joinMini" class="hidden"><div class="qr" id="qrMini"></div><div><b id="codeMini"></b><span>Scan to jump in</span></div></div>
+<div id="mnChip" class="hidden"></div>
+<div id="midnight" class="hidden"><canvas id="mnCv"></canvas><div id="mnLabel"></div><div id="mnNum"></div><div id="mnFoot"></div><button id="mnClose">Back to the race</button></div>
 <div id="countdown"></div>
 
 <!-- PAUSE MENU -->

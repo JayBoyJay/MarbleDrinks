@@ -1,5 +1,5 @@
 // Extra 3D for the wackier side of Marble Mayhem: the new track features
-// (bumpers, windmills, portals, bounce pads), themed skies and scenery for the
+// (windmills, portals, bounce pads), themed skies and scenery for the
 // Moon, Castle, Candy Land and Neon City, and crowds of marble fans on the banks.
 import * as THREE from 'three';
 import { DS, MARBLE_R, START_S, worldPos, frameAt, surfH, renderH, LIP_W } from './track.js';
@@ -13,21 +13,7 @@ const P = (track, s, u, h) => { const o = {}; worldPos(track, s, u, h, o); retur
 // ---------------- track features ----------------
 export function buildFeatures(track, g) {
   const T = track.themeData;
-  const out = { bumpers: [], windmills: [], portals: [], tramps: [] };
-
-  // pinball bumpers
-  const bumpGeo = new THREE.CylinderGeometry(0.42, 0.46, 0.6, 24);
-  const capGeo = new THREE.TorusGeometry(0.36, 0.07, 10, 28);
-  for (const b of track.bumpers || []) {
-    const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(bumpGeo, std(T.accent, { roughness: 0.3, metalness: 0.2 })));
-    const cap = new THREE.Mesh(capGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe14d, emissiveIntensity: 0.4 }));
-    cap.rotation.x = Math.PI / 2; cap.position.y = 0.32; grp.add(cap);
-    grp.applyMatrix4(frameMatrix(track, b.s, b.u, surfH(frameAt(track, b.s), b.u) + 0.28));
-    grp.traverse((o) => { o.castShadow = true; });
-    g.add(grp);
-    out.bumpers.push({ def: b, cap });
-  }
+  const out = { windmills: [], portals: [], tramps: [] };
 
   // windmills: a hub and a long spinning bar
   for (const w of track.windmills || []) {
@@ -80,7 +66,6 @@ export function buildFeatures(track, g) {
 export function animateFeatures(feat, simT) {
   if (!feat) return;
   for (const w of feat.windmills) w.rot.rotation.y = simT * w.def.omega + w.def.phase;
-  for (const b of feat.bumpers) b.cap.material.emissiveIntensity = b.def.hitT != null && simT - b.def.hitT < 0.25 ? 3 : 0.4;
   for (const p of feat.portals) p.disc.rotation.z = -simT * 3;
   for (const t of feat.tramps) t.pad.material.emissiveIntensity = t.def.hitT != null && simT - t.def.hitT < 0.3 ? 1.5 : 0.25;
 }
@@ -376,7 +361,7 @@ export function buildFans(track, terrain) {
   const spots = [];
   const zones = [[0.5, START_S + 6], [track.finishS - 12, track.finishS + 14]];
   for (const sec of track.sections) {
-    if (['jump', 'split', 'bridge', 'bumpers', 'windmill', 'portal', 'tramps', 'plunge'].includes(sec.mod)) {
+    if (['jump', 'split', 'bridge', 'windmill', 'portal', 'tramps', 'plunge', 'pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'wreckers', 'turntable'].includes(sec.mod)) {
       const mid = (sec.s0 + sec.s1) / 2;
       zones.push([mid - 7, mid + 7]);
     }

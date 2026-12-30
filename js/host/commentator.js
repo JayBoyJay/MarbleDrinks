@@ -59,7 +59,6 @@ const LINES = {
   holding: { s: 1, e: 0.45, v: ["{a}'s sitting on a {power}. Who's it going to be?", "{a} still holding that {power}. Patience or panic?", 'Keep an eye on {a}. That {power} is burning a hole in their pocket.'] },
   portal: { s: 0, e: 0.85, v: ['{a} takes the portal shortcut!', 'Whoosh! {a} vanishes and pops out down the track!', 'Through the portal goes {a}! Is that even legal?'] },
   tramp: { s: 0, e: 0.75, v: ['Boing! {a} bounces sky high!', '{a} hits the bounce pad!', 'Up goes {a} off the trampoline!'] },
-  bumper: { s: 1, e: 0.55, v: ["{a}'s pinging off the bumpers like a pinball!", 'Ding ding ding! {a} in the bumpers!'] },
   world_moon: { s: 1, e: 0.5, v: ['Low gravity tonight, Ray. These jumps are going to be enormous.', 'One small roll for a marble, Ray.'] },
   world_castle: { s: 1, e: 0.5, v: ["Lovely spot for it, Ray. Just don't fall in the moat.", 'A royal occasion. Crowns at the ready.'] },
   world_candy: { s: 1, e: 0.5, v: ["Careful out there, Ray. It's sticky.", "I've got a sugar rush just looking at it."] },
@@ -68,6 +67,24 @@ const LINES = {
   world_desert: { s: 1, e: 0.45, v: ['Hot out there, Ray. Sand everywhere.'] },
   world_snow: { s: 1, e: 0.45, v: ["Cold one tonight, Ray. Watch that ice."] },
   world_lava: { s: 1, e: 0.45, v: ["It's toasty, Ray. Nobody wants to drop in the lava."] },
+  world_nye: { s: 1, e: 0.6, v: ["Fireworks over the harbour, Ray. What a night to lose a marble race.", 'New Year, new marble, same old last place.'] },
+  world_party: { s: 1, e: 0.55, v: ['We are racing on the party table, Ray. Mind the pizza.', "Somebody's going to roll into a cup of something tonight."] },
+  world_beach: { s: 1, e: 0.5, v: ['Sun, surf and sand traps, Ray.', "Sand's where marble racing belongs."] },
+  world_casino: { s: 1, e: 0.55, v: ['Place your bets, Ray. The house always rolls.', 'High stakes tonight. I have a feeling about this one.'] },
+  world_graveyard: { s: 1, e: 0.5, v: ['Bit spooky out there, Ray. Did that pumpkin just wink at me?', 'Perfect place to bury your chances.'] },
+  world_dino: { s: 1, e: 0.55, v: ['Welcome to the jungle, Ray. Something large just looked at us.', "Sixty-five million years and they've never seen a marble."] },
+  world_outback: { s: 1, e: 0.5, v: ['Red dust, big sky, cold beer, Ray.', "Watch for roos on the track. They don't."] },
+  pipeFast: { s: 0, e: 0.9, v: ['{a} picks the fast pipe! Gone!', 'Jackpot! {a} rockets out of the mystery pipe!'] },
+  pipeSlow: { s: 1, e: 0.6, v: ["{a}'s in the slow pipe. Put the kettle on.", 'Oh, {a} has picked the scenic route.'] },
+  pipeBack: { s: 1, e: 0.85, v: ['Ha! The pipe spits {a} out the wrong end!', '{a} is going backwards! Oh, that is cruel!'] },
+  cannon: { s: 0, e: 0.9, v: ['Boom! {a} is fired out of the cannon!', 'Fire! {a} flies across the gap!'] },
+  squash: { s: 0, e: 0.9, v: ['Oh! {a} is flattened by the stomper!', 'Splat! {a} is a pancake!'] },
+  cup: { s: 1, e: 0.8, v: ['Plop! {a} lands in a cup! That is a sip!', "{a}'s in the drink, Ray! Take a sip!"] },
+  whirl: { s: 0, e: 0.6, v: ['Round and round goes {a} in the whirlpool!', 'Into the whirlpool, and nobody knows who comes out first!'] },
+  fling: { s: 0, e: 0.75, v: ['The DJ flings {a} off the record!', '{a} gets dropped like a beat!'] },
+  wreck: { s: 0, e: 0.85, v: ['{a} is smacked by the wrecking ball!', 'Wrecking ball! {a} goes flying!'] },
+  geyser: { s: 0, e: 0.7, v: ['A geyser goes off right under {a}!', 'Up goes {a} on a jet of steam!'] },
+  claimed: { s: 1, e: 0.6, v: ['{who} has just backed {a} mid-race! Bold.', 'New money in the room: {who} is on {a}.'] },
   comeback: { s: 1, e: 0.8, v: ['What a comeback from {a}! Up to {pos} now!', '{a} has come from nowhere! {pos} and climbing!'] },
 };
 
@@ -130,9 +147,9 @@ export class Commentator {
   line(kind, vars = {}, prio = 1, ttl = 4) {
     const L = LINES[kind]; if (!L) return false;
     // some calls are rationed per marble, chatty ones across the whole race
-    const k = ['section', 'clash', 'jump', 'boost', 'filler', 'tramp', 'bumper'].includes(kind) ? kind : kind + (vars.a || '');
+    const k = ['section', 'clash', 'jump', 'boost', 'filler', 'tramp', 'whirl', 'fling', 'wreck', 'geyser', 'cannon', 'pipeSlow'].includes(kind) ? kind : kind + (vars.a || '');
     const last = this.recent.get(k) || 0, now = performance.now();
-    const gap = { lead: 3, leadHuman: 3, last: 7, escape: 6, jump: 8, boost: 5, clash: 8, section: 12, pickup: 6, holding: 20, toGo: 0, filler: 0, tramp: 8, bumper: 12, portal: 3 }[kind] ?? 0;
+    const gap = { lead: 3, leadHuman: 3, last: 7, escape: 6, jump: 8, boost: 5, clash: 8, section: 12, pickup: 6, holding: 20, toGo: 0, filler: 0, tramp: 8, portal: 3, whirl: 14, fling: 10, wreck: 9, geyser: 9, cannon: 8, pipeSlow: 8, pipeFast: 4, pipeBack: 3, squash: 4 }[kind] ?? 0;
     if (now - last < gap * 1000) return false;
     this.recent.set(k, now);
     const v = pick(L.v);

@@ -6,10 +6,13 @@
 //  - 'all': every marble is always on screen. The field is split into
 //    groups by the gaps between them, and each group gets its own split-screen
 //    pane (up to 4), so every player can see their marble to steer and decide.
+//  - 'carousel' (betting mode): the leaders fill the bottom three quarters, and a
+//    strip of live cameras, one per marble, rolls along the top like a carousel.
 //  - 'broadcast': cuts between chase, pack, trackside and "battle for last
 //    place" shots, like a marble league broadcast.
 import * as THREE from 'three';
 import { worldPos, frameAt, START_S } from './track.js';
+import { progress } from './sim.js';
 
 const v = (o) => new THREE.Vector3(o.x, o.y, o.z);
 
@@ -56,11 +59,12 @@ export class Director {
     this.panes = null;
     this.sidebar = 0;
     this.playerCams = new Map();
+    this.carousel = null; this.carT = 0;
   }
 
   P(s, u, h) { worldPos(this.world.track, s, u, h, this.tmp); return v(this.tmp); }
 
-  setMode(mode) { this.mode = mode; this.shot = null; this.shotT = 0; this.cut = true; this.paneCut = true; this.world.panes = null; this.panes = null; this.paneCount = this.wantCount = 1; }
+  setMode(mode) { this.mode = mode; this.shot = null; this.shotT = 0; this.cut = true; this.paneCut = true; this.world.panes = null; this.panes = null; this.paneCount = this.wantCount = 1; this.carousel = null; }
 
   update(dt, sim) {
     this.t += dt;
@@ -88,6 +92,10 @@ export class Director {
       pos = c.clone().add(new THREE.Vector3(Math.cos(a) * 11, 6.5, Math.sin(a) * 11));
       look = c;
       this.caption = '';
+    } else if (this.style === 'carousel' && sim) {
+      this.sidebar = 0;
+      this.updateCarousel(dt, sim);
+      return;
     } else if (this.style === 'players' && sim && sim.marbles.filter((m) => !m.bot).length >= 2) {
       this.updatePlayerPanes(dt, sim);
       return;
@@ -98,7 +106,7 @@ export class Director {
     } else {
       ({ pos, look } = this.raceShot(dt, sim));
     }
-    this.world.panes = null; this.panes = null; this.sidebar = 0;
+    this.world.panes = null; this.panes = null; this.sidebar = 0; this.carousel = null;
 
     // never put the camera inside the hillside
     const ground = this.world.terrain?.heightAt(pos.x, pos.z);
@@ -241,6 +249,54 @@ export class Director {
     this.cam.quaternion.copy(this.panes[0].camera.quaternion);
   }
 
+  // ---------------- the leaders, with a carousel of marble cams on top ----------------
+  updateCarousel(dt, sim) {
+    const W = window.innerWidth, H = window.innerHeight, TOP = 0.25;
+    const st = sim.standings(), place = new Map(st.map((m, i) => [m.id, i + 1]));
+    // main view: whoever is fighting for the lead
+    let racing = st.filter((m) => !m.finished); if (!racing.length) racing = st.slice(-3);
+    const lead = progress(racing[0]);
+    const top = racing.slice(0, 6).filter((m, i) => i < 2 ? lead - progress(m) < 30 : lead - progress(m) < 16);
+    const mainRect = { x: 0, y: TOP, w: 1, h: 1 - TOP }, aspect = W / (H * (1 - TOP));
+    const mc = (this.mainCam ||= { cam: new THREE.PerspectiveCamera(55, 1, 0.1, 900), pos: new THREE.Vector3(), look: new THREE.Vector3() });
+    const { pos, look } = this.frameGroup(top, sim, aspect);
+    const ground = this.world.terrain?.heightAt(pos.x, pos.z);
+    if (ground != null && pos.y < ground + 3) pos.y = ground + 3;
+    if (this.paneCut || mc.pos.distanceTo(pos) > 60) { mc.pos.copy(pos); mc.look.copy(look); }
+    else { const k = 1 - Math.exp(-dt * 3.2); mc.pos.lerp(pos, k); mc.look.lerp(look, Math.min(1, k * 1.5)); }
+    mc.cam.aspect = aspect; mc.cam.updateProjectionMatrix(); mc.cam.position.copy(mc.pos); mc.cam.lookAt(mc.look);
+    const panes = [{ camera: mc.cam, rect: mainRect, label: '', focus: mc.look, id: 'main' }];
+
+    // the strip: five cells on screen, sliding left, each locked on to one marble
+    const list = sim.marbles, n = list.length, cols = Math.max(3, Math.min(6, Math.round(W / (H * TOP * 1.42))));
+    const roll = n > cols, cw = 1 / (roll ? cols : n);
+    this.carT = (this.carT + (roll ? dt * 0.3 : 0)) % n;
+    const cells = [];
+    list.forEach((m, i) => {
+      let at = roll ? (((i - this.carT) % n) + n) % n : i;
+      if (at > n - 1 && roll) at -= n; // the one sliding off the left edge
+      const x = at * cw, on = x > -cw && x < 1;
+      const pc = this.playerCams.get(m.id) || { cam: new THREE.PerspectiveCamera(48, 1, 0.1, 900), pos: new THREE.Vector3(), look: new THREE.Vector3(), s: 0, on: false };
+      this.playerCams.set(m.id, pc);
+      if (on) {
+        const cut = this.paneCut || !pc.on, ms = progress(m), k = 1 - Math.exp(-dt * 9);
+        pc.s = cut ? ms : pc.s + (ms - pc.s) * Math.min(1, dt * 10);
+        if (Math.abs(ms - pc.s) > 2.5) pc.s = ms - Math.sign(ms - pc.s) * 2.5;
+        const p = this.P(pc.s - 4.9, m.u * 0.5, 2.3 + Math.min(2.5, m.h * 0.4)), l = this.P(pc.s + 1.8, m.u * 0.8, 0.45 + m.h * 0.5);
+        const gy = this.world.terrain?.heightAt(p.x, p.z); if (gy != null && p.y < gy + 1.4) p.y = gy + 1.4;
+        if (cut) { pc.pos.copy(p); pc.look.copy(l); } else { pc.pos.lerp(p, k); pc.look.lerp(l, Math.min(1, k * 1.5)); }
+        pc.cam.fov = 48; pc.cam.aspect = (cw * W) / (H * TOP); pc.cam.updateProjectionMatrix(); pc.cam.position.copy(pc.pos); pc.cam.lookAt(pc.look);
+        panes.push({ camera: pc.cam, rect: { x, y: 0, w: cw, h: TOP }, label: '', focus: pc.look, id: m.id, noTags: true });
+      }
+      pc.on = on;
+      cells.push({ id: m.id, x, on, place: place.get(m.id), name: m.name, backer: m.backer, color: m.color || '#ffffff', finished: m.finished });
+    });
+    this.paneCut = false; this.paneCam = true;
+    this.carousel = { cells, w: cw, h: TOP };
+    this.panes = panes; panes.shadow = mc.look; this.world.panes = panes; this.caption = '';
+    this.cam.position.copy(mc.cam.position); this.cam.quaternion.copy(mc.cam.quaternion);
+  }
+
   // ---------------- one pane per player ----------------
   updatePlayerPanes(dt, sim) {
     const W = window.innerWidth, H = window.innerHeight;
@@ -263,8 +319,9 @@ export class Director {
       let pc = this.playerCams.get(key);
       if (!pc) { pc = { cam: new THREE.PerspectiveCamera(58, 1, 0.1, 900), pos: new THREE.Vector3(), look: new THREE.Vector3(), s: m.s }; this.playerCams.set(key, pc); }
       // stay locked on: never let a fast marble get more than a few metres ahead of its camera
-      pc.s = cut ? m.s : pc.s + (m.s - pc.s) * Math.min(1, dt * 10);
-      if (Math.abs(m.s - pc.s) > 3) pc.s = m.s - Math.sign(m.s - pc.s) * 3;
+      const ms = progress(m);
+      pc.s = cut ? ms : pc.s + (ms - pc.s) * Math.min(1, dt * 10);
+      if (Math.abs(ms - pc.s) > 3) pc.s = ms - Math.sign(ms - pc.s) * 3;
       // chase cam: a little higher when panes are small, so there's more track in view
       const up = 2.8 + Math.min(1.6, (n - 1) * 0.12);
       const pos = this.P(pc.s - 6.2, m.u * 0.35, up), look = this.P(pc.s + 3, m.u * 0.6, 0.4);

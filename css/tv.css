@@ -1,0 +1,82 @@
+/* Race screen: betting draw, carousel strip, join corner, midnight, track parts */
+
+/* ---------- lobby extras ---------- */
+.modeseg { display: grid; grid-template-columns: 1fr 1fr; background: rgba(0,0,0,0.35); border-radius: 14px; padding: 4px; gap: 4px; }
+.modeseg button { background: transparent; padding: 12px 8px; font-size: 16px; font-weight: 900; }
+.modeseg button.on { background: var(--hot); }
+.vol { display: inline-flex; align-items: center; gap: 8px; }
+.vol input { width: 84px; accent-color: var(--hot); }
+.parts summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--dim); }
+.parts .chips { margin-top: 8px; }
+.chip.part { padding: 5px 10px; }
+.chip.part.off { opacity: 0.45; text-decoration: line-through; }
+.trackcard details { flex-basis: 100%; }
+
+/* ---------- pick a marble ---------- */
+#draft { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr clamp(230px, 21vw, 330px); gap: 18px; padding: 20px; background: rgba(10, 6, 24, 0.5); }
+.dmain { padding: 18px 20px; display: flex; flex-direction: column; min-height: 0; }
+.dhead { display: flex; align-items: center; gap: 20px; margin-bottom: 14px; }
+.dhead h2 { margin: 0; font-size: clamp(26px, 3.4vw, 50px); font-style: italic; font-weight: 900; text-transform: uppercase; line-height: 1; }
+.dhead .where { color: var(--gold); font-weight: 800; font-size: clamp(14px, 1.4vw, 20px); margin-top: 6px; }
+.dtimer { margin-left: auto; font-size: clamp(48px, 6.4vw, 92px); font-weight: 900; font-style: italic; line-height: 0.9; color: var(--gold); font-variant-numeric: tabular-nums; }
+.dtimer.hurry { color: var(--hot); }
+.dgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 10px; }
+.dgrid.many { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.dgrid.many .dcard { grid-template-columns: clamp(28px, 3.1vw, 54px) 1fr; column-gap: 9px; padding: 5px 9px; }
+.dgrid.many .dn { font-size: clamp(12px, 1.2vw, 19px); }
+.dcard { position: relative; background: var(--panel2); border: 2px solid var(--line); border-radius: 16px; padding: 8px 12px; display: grid; grid-template-columns: clamp(38px, 4.6vw, 76px) 1fr; grid-template-rows: auto auto auto; column-gap: 12px; align-content: center; align-items: center; min-width: 0; overflow: hidden; }
+.dcard img { grid-row: 1 / 4; width: 100%; aspect-ratio: 1; filter: drop-shadow(0 5px 9px rgba(0,0,0,0.5)); }
+.dcard .dn { font-weight: 900; font-size: clamp(14px, 1.45vw, 23px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcard .df { color: var(--dim); font-size: clamp(11px, 0.95vw, 15px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dcard .dw { font-weight: 800; font-size: clamp(12px, 1.1vw, 18px); color: var(--good); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcard.taken { border-color: var(--hot); background: rgba(255, 61, 127, 0.2); }
+.dcard.taken .dw { color: var(--gold); }
+.dfoot { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.dfoot .note { font-size: 16px; margin-right: auto; }
+.dside { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.djoin { padding: 16px; text-align: center; }
+.djoin .qr { width: 100%; }
+.djoin .code { font-weight: 900; font-size: 30px; letter-spacing: 0.14em; margin-top: 8px; }
+.rich { padding: 16px; overflow: hidden; }
+.rich h3 { font-size: 18px; margin-bottom: 8px; }
+.rich div div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-weight: 700; font-size: 16px; }
+.rich b { font-variant-numeric: tabular-nums; color: var(--gold); white-space: nowrap; }
+
+/* ---------- join code in the corner during a race ---------- */
+#joinMini { position: fixed; right: 18px; bottom: 64px; z-index: 4; display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 8px 8px; }
+#joinMini .qr { width: clamp(78px, 11vh, 128px); padding: 5px; border-radius: 9px; }
+#joinMini b { display: block; font-size: 20px; letter-spacing: 0.1em; }
+#joinMini span { font-size: 13px; color: var(--dim); font-weight: 700; }
+.row .nm i { font-style: normal; color: var(--gold); font-weight: 800; margin-left: 4px; }
+.row.bot .nm { opacity: 0.85; }
+
+/* ---------- betting camera: carousel strip on top, leaders below ---------- */
+#carousel { position: fixed; left: 0; right: 0; top: 0; height: 25%; overflow: hidden; pointer-events: none; border-bottom: 4px solid var(--hot); z-index: 2; }
+.ccell { position: absolute; left: 0; top: 0; bottom: 0; box-shadow: inset 2px 0 0 #0d0a1e, inset -2px 0 0 #0d0a1e, inset 0 -5px 0 var(--c); display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 11px; background: linear-gradient(to top, rgba(10,6,24,0.82), transparent 38%); will-change: transform; }
+.ccell b { font-size: clamp(20px, 2.5vw, 38px); font-weight: 900; font-style: italic; line-height: 0.95; }
+.ccell b.p1 { color: var(--gold); }
+.ccell span { font-weight: 800; font-size: clamp(12px, 1.15vw, 18px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccell i { margin-left: auto; font-style: normal; font-weight: 800; font-size: clamp(11px, 1vw, 16px); background: var(--hot); padding: 3px 9px; border-radius: 99px; white-space: nowrap; max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+#hud.car .tl { top: calc(25% + 18px); }
+#hud.car .timer { top: calc(25% + 18px); }
+#hud.car .pausebtn { top: calc(25% + 24px); }
+#hud.car .standings { top: calc(25% + 18px); max-height: calc(75% - 230px); overflow: hidden; }
+
+/* ---------- midnight ---------- */
+#mnChip { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; background: var(--gold); color: #1d1405; font-weight: 900; font-size: 19px; padding: 8px 18px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+#midnight { position: fixed; inset: 0; z-index: 40; background: rgba(5, 4, 20, 0.94); display: grid; place-content: center; justify-items: center; text-align: center; }
+#midnight canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#mnLabel { position: relative; font-weight: 900; font-size: clamp(26px, 4.6vw, 74px); }
+#mnNum { position: relative; font-weight: 900; font-style: italic; font-size: 34vh; line-height: 0.95; color: var(--ink); font-variant-numeric: tabular-nums; }
+#mnNum.last { font-size: 54vh; color: var(--gold); }
+#mnNum.hit { animation: mnhit 0.85s cubic-bezier(.2,.9,.3,1); }
+#midnight.boom #mnNum { font-size: 40vh; color: var(--gold); text-shadow: 0 0 60px rgba(255, 210, 63, 0.6); }
+#mnFoot { position: relative; font-weight: 800; font-size: clamp(20px, 3vw, 46px); min-height: 1.3em; }
+#mnClose { position: absolute; right: 18px; top: 18px; opacity: 0.6; }
+@keyframes mnhit { from { transform: scale(1.35); opacity: 0.2; } }
+@media (max-width: 1100px) { #draft { grid-template-columns: 1fr 210px; } }
+@media (prefers-reduced-motion: reduce) { #mnNum.hit { animation: none; } }
+
+/* captions sit under the results panels instead of over the buttons */
+body.res .subtitle { bottom: 12px; font-size: 18px; padding: 7px 16px; }
+body.res #results .panel { max-height: calc(100vh - 88px); }

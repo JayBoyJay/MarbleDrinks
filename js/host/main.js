@@ -2,8 +2,11 @@
 // server, and drives the lobby -> countdown -> race -> results loop.
 import { World } from './render.js';
 import { Director } from './camera.js';
-import { generateTrack, THEMES, THEME_KEYS, sectionAt } from './track.js';
-import { RaceSim, BOOSTS_PER_RACE, BOOST_COOLDOWN } from './sim.js';
+import { generateTrack, THEMES, THEME_KEYS, PARTS, sectionAt } from './track.js';
+import { RaceSim, BOOSTS_PER_RACE, BOOST_COOLDOWN, progress } from './sim.js';
+import { createParty, prize } from './party.js';
+import { Sfx } from './sfx.js';
+import { Midnight } from './midnight.js';
 import { SKINS, SKIN_BY_ID, skinPreview, registerCustomSkin, isCustomSkin, customSkinId, skinName, hasCustomSkin, skinColor } from '../skins.js';
 import { POWERS } from '../powers.js';
 import { HostNet } from '../net.js';
@@ -15,7 +18,9 @@ import { KITTEN_VOICES, DEFAULT_VOICES } from './voices.js';
 const $ = (id) => document.getElementById(id);
 const BOT_NAMES = ['Rollo', 'Clink', 'Pebbles', 'Sir Bounce', 'Glassy', 'Swirly', 'Mibs', 'Bonk', 'Taw', 'Shooter'];
 const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
-const PICK_TIMEOUT = 45;
+const PICK_TIMEOUT = 40;
+const DRAFT_TIME = 35;            // seconds to pick a marble in betting mode
+const NEXT_RACE = { betting: 14, race: 20 }; // seconds of results before the next one starts by itself
 const AFTER_WIN_TIMEOUT = 25;
 
 // ---------------- persistent state ----------------
@@ -28,7 +33,7 @@ const state = {
   phase: 'lobby',
   players: new Map(Object.entries(store.load('players', {})).map(([pid, p]) => [pid, { ...p, connected: false, ready: false }])),
   tally: store.load('tally', {}),
-  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'players', commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
+  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
   track: null,
   sim: null,
   raceTime: 0,
@@ -37,7 +42,7 @@ const state = {
 };
 
 // settings saved by older versions: switch them to the new per-player split screen once
-if ((state.settings.v || 0) < 2) { state.settings.camera = 'players'; state.settings.v = 2; store.save('settings', state.settings); }
+if ((state.settings.v || 0) < 3) { state.settings.camera = 'carousel'; state.settings.mode = 'betting'; state.settings.v = 3; store.save('settings', state.settings); }
 
 function savePlayers() {
   const out = {};
@@ -83,7 +88,7 @@ const caster = new Commentator({
 
 function newTrack() {
   const theme = state.settings.theme === 'random' ? THEME_KEYS[Math.floor(Math.random() * THEME_KEYS.length)] : state.settings.theme;
-  state.track = generateTrack({ theme, length: state.settings.length });
+  state.track = generateTrack({ theme, length: state.settings.length, banned: state.settings.banned });
   world.buildTrack(state.track);
   director.setMode('orbit');
   renderTrackCard();
@@ -99,6 +104,22 @@ const net = new HostNet({
 });
 let netStatus = 'Connecting…';
 function sendTo(pid, msg) { net.send(pid, msg); }
+const sfx = new Sfx();
+const betting = () => state.settings.mode === 'betting';
+// the marble a player is racing or backing right now
+function marbleOf(pid) { return (state.sim && state.phase !== 'lobby' && state.phase !== 'draft' && state.sim.marbles.find((m) => m.owner === pid)) || null; }
+function ensureTally(pid) { const p = state.players.get(pid); return (state.tally[pid] ||= { name: p?.name || '?', skin: p?.skin || 'ruby', pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0 }); }
+const saveTally = () => store.save('tally', state.tally);
+// betting mode: the draw, wallets, shop, drink approvals and chat
+const party = createParty({
+  state, store, net, sendTo, sfx, marbleOf, ensureTally, saveTally,
+  pushViews: () => pushViews(), pushView: (pid) => pushView(pid), feedLine: (t) => feedLine(t), nameOf: (id) => nameOf(id), connected: () => connectedHumans(),
+  onClaim: (m, who) => { // somebody dropped in mid-race
+    m.color = skinColor(m.skin); world.relabel(m.id, betting() ? `${m.name} · ${who}` : who);
+    feedLine(`🎲 ${who} jumps in on ${m.name}`); caster.line('claimed', { a: m.name, who }, 1.8, 5); sfx.play('coin');
+  },
+});
+const midnight = new Midnight({ sfx, onTakeover: (left, year) => { caster.stop(); net.broadcast({ t: 'midnight', left, year }); }, onEnd: () => { net.broadcast({ t: 'midnight', left: null }); } });
 
 function onServer(m) {
   if (m.t === 'all-gone') { for (const p of state.players.values()) p.connected = false; renderLobby(); return; }
@@ -124,11 +145,13 @@ function freeSkin() {
 
 function onPhone(pid, msg) {
   let p = state.players.get(pid);
+  if (party.onPhone(pid, msg, p)) { if (['claim', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); return; }
+  const mb = marbleOf(pid);
   switch (msg.t) {
     case 'join': {
       const name = String(msg.name || '').trim().slice(0, 16) || 'Player';
       if (!p) {
-        if (state.phase === 'race' || state.phase === 'countdown') { /* joins next race */ }
+        sfx.play('pop');
         p = { pid, name, skin: freeSkin(), connected: true, ready: false };
         state.players.set(pid, p);
         feedLine(`👋 ${name} joined`);
@@ -137,6 +160,7 @@ function onPhone(pid, msg) {
       savePlayers();
       break;
     }
+    case 'thumb?': { if (hasCustomSkin(msg.skin)) sendTo(pid, { t: 'thumb', skin: msg.skin, data: thumbOf(msg.skin, 168) }); return; }
     case 'photo': {
       if (!p || typeof msg.data !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(msg.data) || msg.data.length > PHOTO_MAX) break;
       const photo = { data: msg.data, mode: msg.mode === 'wrap' ? 'wrap' : 'face' };
@@ -145,46 +169,60 @@ function onPhone(pid, msg) {
         const id = customSkinId(pid);
         clearThumbs(id);
         p.photo = photo; p.skin = id;
-        savePlayers(); renderLobby(); pushViews();
+        savePlayers(); party.restyle(pid); for (const o of state.players.keys()) sendTo(o, { t: 'thumb', skin: id, data: thumbOf(id, 168) }); renderLobby(); pushViews();
       });
       return;
     }
     case 'hat': {
-      if (p && HAT_IDS.includes(msg.hat)) { p.hat = msg.hat; savePlayers(); }
+      if (p && HAT_IDS.includes(msg.hat)) { p.hat = msg.hat; savePlayers(); party.restyle(pid); }
       break;
     }
     case 'skin': {
       if (!p) break;
-      if (isCustomSkin(msg.skin)) { if (msg.skin === customSkinId(pid) && p.photo) { p.skin = msg.skin; savePlayers(); } break; }
+      if (isCustomSkin(msg.skin)) { if (msg.skin === customSkinId(pid) && p.photo) { p.skin = msg.skin; savePlayers(); party.restyle(pid); } break; }
       if (!SKIN_BY_ID[msg.skin]) break;
       const takenBy = [...state.players.values()].find((o) => o.skin === msg.skin && o.pid !== pid);
-      if (!takenBy) { p.skin = msg.skin; savePlayers(); }
+      if (!takenBy || betting()) { p.skin = msg.skin; savePlayers(); party.restyle(pid); }
       break;
     }
     case 'ready': {
       if (!p) break;
-      p.ready = !!msg.v;
+      p.ready = !!msg.v; if (p.ready) p.out = false;
       if (state.phase === 'results' && p.ready) maybeLeaveResults();
       break;
     }
+    case 'out': { if (p) { p.out = !!msg.v; p.ready = false; } break; }
+    case 'jump': {
+      // a hop costs a coin when there are coins to spend
+      if (!p || !mb || state.paused || state.phase !== 'race') return;
+      const w = betting() ? party.wallet(pid) : null;
+      if (w && w.coins < 1) { sendTo(pid, { t: 'note', text: 'A jump costs 1 coin. Win some in Games.', kind: 'bad' }); return; }
+      if (state.sim.jump(mb.id) && w) { w.coins--; party.save(); }
+      pushView(pid);
+      return;
+    }
     case 'steer': {
-      if (p && !state.paused && (state.phase === 'race' || state.phase === 'finishing') && state.settings.steer === 'tilt') state.sim.setSteer(pid, msg.v);
+      if (p && !state.paused && (state.phase === 'race' || state.phase === 'finishing') && state.settings.steer === 'tilt' && mb) state.sim.setSteer(mb.id, msg.v);
       return; // high-frequency message: no lobby re-render
     }
     case 'power': {
-      if (p && !state.paused && state.phase === 'race' && state.settings.pickups) state.sim.usePower(pid);
-      break;
+      if (p && !state.paused && state.phase === 'race' && state.settings.pickups && mb) state.sim.usePower(mb.id);
+      pushView(pid); return;
     }
     case 'boost': {
-      if (p && !state.paused && state.phase === 'race' && state.settings.boosts) state.sim.boost(pid);
-      break;
+      if (p && !state.paused && state.phase === 'race' && state.settings.boosts && mb) state.sim.boost(mb.id);
+      pushView(pid); return;
     }
     case 'pick': {
       if (state.phase === 'results') resolvePick(pid, msg.target);
       break;
     }
     case 'leave': {
-      if (p && state.phase !== 'race') { state.players.delete(pid); savePlayers(); }
+      // walk away any time; coins and points are kept for when they come back
+      if (p) {
+        if (mb) { mb.owner = null; mb.backer = null; mb.bot = true; world.relabel(mb.id, mb.name); }
+        party.forget(pid); state.players.delete(pid); savePlayers(); feedLine(`👋 ${p.name} left the game`);
+      }
       break;
     }
   }
@@ -199,9 +237,9 @@ function viewFor(pid) {
   const all = [...state.players.values()];
   const v = {
     t: 'view', phase: state.phase,
-    you: p ? { joined: true, name: p.name, skin: p.skin, hat: p.hat || 'none', ready: !!p.ready, hasPhoto: !!p.photo, thumb: thumbOf(p.skin, 168), photoThumb: p.photo ? thumbOf(customSkinId(pid), 128) : null } : { joined: false },
-    taken: all.filter((o) => o.pid !== pid).map((o) => o.skin),
-    players: state.phase === 'race' ? [] : all.map((o) => ({ name: o.name, skin: o.skin, thumb: thumbOf(o.skin, 44), ready: !!o.ready, connected: !!o.connected, you: o.pid === pid })),
+    you: p ? { joined: true, name: p.name, skin: p.skin, hat: p.hat || 'none', ready: !!p.ready, out: !!p.out, hasPhoto: !!p.photo } : { joined: false },
+    taken: betting() ? [] : all.filter((o) => o.pid !== pid).map((o) => o.skin),
+    players: state.phase !== 'lobby' ? [] : all.map((o) => ({ name: o.name, skin: o.skin, ready: !!o.ready, connected: !!o.connected, you: o.pid === pid })),
     boostsOn: state.settings.boosts,
     tilt: state.settings.steer === 'tilt',
     secureUrl: net.secureUrl || null,
@@ -209,27 +247,28 @@ function viewFor(pid) {
     countdown: state.phase === 'countdown' ? Math.ceil(state.countdownT) : null,
     paused: !!state.paused,
   };
+  party.view(pid, v);
   // what the phone needs to draw its own radar: the track seed (phones rebuild
   // the identical track) and who's in the race; positions stream separately
   if (['countdown', 'race', 'finishing'].includes(state.phase) && state.sim) {
     const tr = state.sim.track;
     v.field = {
-      track: { seed: tr.seed, theme: tr.theme, lengthKey: tr.lengthKey },
+      track: { seed: tr.seed, theme: tr.theme, lengthKey: tr.lengthKey, banned: state.settings.banned },
       pickupsOn: state.settings.pickups,
-      marbles: state.sim.marbles.map((m) => ({ id: m.id, name: m.name, color: skinColor(m.skin), bot: m.bot, you: m.id === pid })),
+      marbles: state.sim.marbles.map((m) => ({ id: m.id, name: m.name, color: skinColor(m.skin), bot: m.bot, you: m.owner === pid })),
     };
   }
   if ((state.phase === 'race' || state.phase === 'finishing') && state.sim) {
     const st = state.sim.standings();
-    const idx = st.findIndex((m) => m.id === pid);
+    const idx = st.findIndex((m) => m.owner === pid);
     if (idx >= 0) {
       const m = st[idx];
-      v.race = { place: idx + 1, total: st.length, boosts: m.boosts, cd: Math.max(0, m.boostCd), maxBoosts: BOOSTS_PER_RACE, cooldown: BOOST_COOLDOWN, finished: m.finished, progress: Math.min(1, m.s / state.sim.track.finishS) };
+      v.race = { place: idx + 1, total: st.length, boosts: m.boosts, cd: Math.max(0, m.boostCd), maxBoosts: BOOSTS_PER_RACE, cooldown: BOOST_COOLDOWN, finished: m.finished, progress: Math.min(1, Math.max(0, progress(m)) / state.sim.track.finishS) };
       v.race.pickupsOn = state.settings.pickups;
       v.race.power = m.power ? { key: m.power, ...POWERS[m.power] } : null;
       v.race.pickCount = m.pickCount || 0;
       v.race.replaced = m.lastReplaced ? { key: m.lastReplaced, ...POWERS[m.lastReplaced] } : null;
-      v.race.status = m.frozenT > 0 ? '🧊 Frozen!' : m.scrambleT > 0 ? '🌀 Steering scrambled!' : m.ghostT > 0 ? '👻 Ghost mode' : m.magnetT > 0 ? '🧲 Magnet on' : m.shieldT > 0 ? '🛡️ Shielded' : '';
+      v.race.status = m.squashT > 0 ? '🥞 Squashed!' : m.hold?.type === 'cup' ? '🥤 Stuck in a cup!' : m.hold?.type === 'pipe' ? '❓ In a mystery pipe…' : m.hold?.type === 'whirl' ? '🌀 Going round the whirlpool' : m.hold?.type === 'spin' ? '💿 On the decks!' : m.waitT > 0 ? '🚧 Drawbridge is up' : m.frozenT > 0 ? '🧊 Frozen!' : m.scrambleT > 0 ? '🌀 Steering scrambled!' : m.ghostT > 0 ? '👻 Ghost mode' : m.magnetT > 0 ? '🧲 Magnet on' : m.shieldT > 0 ? '🛡️ Shielded' : '';
     } else v.race = { spectator: true };
   }
   if (state.phase === 'results' && state.results) {
@@ -239,10 +278,12 @@ function viewFor(pid) {
       place: mine >= 0 ? mine + 1 : null, total: R.order.length,
       winner: R.order[0]?.name,
       bestHuman: R.humans[0]?.id === pid && R.order[0]?.id !== pid,
-      picks: R.picks.filter((k) => k.by === pid && !k.target).map((k) => ({ kind: k.kind, options: R.humans.filter((h) => h.id !== pid).map((h) => ({ pid: h.id, name: h.name, skin: h.skin, thumb: thumbOf(h.skin) })) })),
+      picks: R.picks.filter((k) => k.by === pid && !k.target).map((k) => ({ kind: k.kind, options: R.humans.filter((h) => h.id !== pid).map((h) => ({ pid: h.id, name: nameOf(h.id), skin: h.skin })) })),
+      nextIn: R.done && state.settings.auto ? Math.max(0, Math.ceil(R.nextIn)) : null,
+      paid: R.paid?.[pid] ?? null,
       waiting: R.picks.filter((k) => !k.target).map((k) => ({ kind: k.kind, by: nameOf(k.by) })),
       damage: R.done ? (R.damage[pid] || { drinks: 0, sips: 0, why: [] }) : null,
-      allDamage: R.done ? Object.entries(R.damage).map(([id, d]) => ({ name: nameOf(id), skin: skinOf(id), thumb: thumbOf(skinOf(id)), ...d })) : null,
+      allDamage: R.done ? Object.entries(R.damage).map(([id, d]) => ({ name: nameOf(id), skin: skinOf(id), ...d })) : null,
       done: R.done,
     };
   }
@@ -264,9 +305,9 @@ function connectedHumans() { return humans().filter((p) => p.connected); }
 
 function renderLobby() {
   $('botCount').textContent = state.settings.bots;
-  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
+  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
     for (const b of $(seg).querySelectorAll('button')) {
-      const val = ['boosts', 'pickups', 'commentator', 'aiWriter'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
+      const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
       b.classList.toggle('on', state.settings[key] === val);
     }
   }
@@ -281,7 +322,9 @@ function renderLobby() {
     d.querySelector('.x').onclick = () => { state.players.delete(p.pid); net.kick(p.pid); savePlayers(); renderLobby(); pushViews(); };
     grid.appendChild(d);
   }
-  for (let i = 0; i < state.settings.bots; i++) {
+  $('botRow').classList.toggle('hidden', betting()); $('botRow2').classList.toggle('hidden', betting());
+  $('startBtn').textContent = betting() ? 'Start betting' : 'Start race';
+  for (let i = 0; i < (betting() ? 0 : state.settings.bots); i++) {
     const d = document.createElement('div');
     d.className = 'pcard'; d.style.opacity = 0.6;
     d.innerHTML = `<div style="width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.12);display:grid;place-items:center">🤖</div><div><div class="nm"></div><div class="st">CPU</div></div>`;
@@ -293,7 +336,8 @@ function renderLobby() {
   $('readyNote').textContent = ch.length === 0
     ? (state.settings.bots >= 2 ? 'No phones yet — you can still watch a CPU race.' : 'Waiting for players to join…')
     : `${ready}/${ch.length} ready — starts automatically when everyone is ready`;
-  $('startBtn').disabled = ch.length + state.settings.bots < 2;
+  if (betting() && !ch.length) $('readyNote').textContent = 'Scan the code to join. You can also start now and let people drop in.';
+  $('startBtn').disabled = !betting() && ch.length + state.settings.bots < 2;
   renderTally();
 }
 
@@ -307,6 +351,7 @@ function renderTrackCard() {
     seen.add(s.label);
     const c = document.createElement('span'); c.className = 'chip'; c.textContent = s.label; chips.appendChild(c);
   }
+  renderParts();
   const len = document.createElement('span'); len.className = 'chip'; len.style.background = 'var(--hot)';
   len.textContent = `${Math.round(tr.finishS)} m`; chips.appendChild(len);
 }
@@ -333,6 +378,16 @@ function bindLobby() {
   for (const b of $('aiSeg').querySelectorAll('button')) b.onclick = () => { state.settings.aiWriter = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); checkAi(); };
   for (const [sel, i] of [['voiceSel', 0], ['voiceSel2', 1]]) $(sel).onchange = () => { state.settings.voices.kitten[i] = $(sel).value; applyVoiceSettings(); saveSettings(); };
   $('aiModel').onchange = () => { state.settings.aiModel = $('aiModel').value; saveSettings(); };
+  for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
+  for (const b of $('modeSeg').querySelectorAll('button')) b.onclick = () => {
+    if (state.settings.mode === b.dataset.v) return;
+    state.settings.mode = b.dataset.v; state.settings.camera = betting() ? 'carousel' : 'players'; director.style = state.settings.camera;
+    for (const p of state.players.values()) p.ready = false;
+    saveSettings(); pushViews();
+  };
+  $('vol').value = state.settings.vol; $('vol').oninput = () => { state.settings.vol = Number($('vol').value); applySound(); store.save('settings', state.settings); sfx.play('coin'); };
+  $('mnTest').onclick = () => midnight.test();
+  applySound();
   $('voiceTest').onclick = () => {
     unlockAudio(); const was = caster.enabled; caster.enabled = true;
     caster.say('Welcome to Marble Mayhem! I am Ray Marbles.', 5, 30, { speaker: 0, energy: 0.8 });
@@ -349,8 +404,10 @@ function bindLobby() {
   for (const b of $('themeSeg').querySelectorAll('button')) b.onclick = () => { state.settings.theme = b.dataset.v; saveSettings(); newTrack(); };
   for (const b of $('lenSeg').querySelectorAll('button')) b.onclick = () => { state.settings.length = b.dataset.v; saveSettings(); newTrack(); };
   $('reroll').onclick = () => newTrack();
-  $('startBtn').onclick = () => { unlockAudio(); startCountdown(); };
-  $('resetTally').onclick = () => { if (confirm('Reset the tally for everyone?')) { state.tally = {}; store.save('tally', {}); renderTally(); } };
+  $('startBtn').onclick = () => { unlockAudio(); begin(); };
+  $('draftGo').onclick = () => { unlockAudio(); startCountdown(); };
+  $('draftMenu').onclick = () => goLobby(false);
+  $('resetTally').onclick = () => { if (confirm('Reset the tally and everyone\'s coins?')) { state.tally = {}; store.save('tally', {}); party.reset(); renderTally(); pushViews(); } };
   $('fullscreen').onclick = () => { unlockAudio(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
   $('nextBtn').onclick = () => leaveResults(true);
   $('menuBtn').onclick = () => leaveResults(false);
@@ -361,9 +418,21 @@ function bindLobby() {
   document.addEventListener('pointerdown', unlockAudio, { once: true });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'f') $('fullscreen').click();
-    if ((e.key === 'Escape' || e.key === 'p' || e.key === ' ') && ['countdown', 'race', 'finishing'].includes(state.phase)) { e.preventDefault(); setPaused(!state.paused); }
+    if (midnight.active) { if (e.key === 'Escape') midnight.end(); return; }
+    if ((e.key === 'Escape' || e.key === 'p' || e.key === ' ') && state.phase !== 'lobby') { e.preventDefault(); setPaused(!state.paused); }
     if (e.key === 'Enter' && state.phase === 'lobby' && !$('startBtn').disabled) $('startBtn').click();
   });
+}
+function applySound() { sfx.set(state.settings.sfx, state.settings.vol); midnight.enabled = state.settings.midnight; }
+// every track part, tap to ban or bring back
+function renderParts() {
+  const box = $('partChips'); box.textContent = '';
+  for (const p of PARTS) {
+    const off = state.settings.banned.includes(p.id), b = document.createElement('button');
+    b.className = 'chip part' + (off ? ' off' : ''); b.textContent = p.label;
+    b.onclick = () => { state.settings.banned = off ? state.settings.banned.filter((x) => x !== p.id) : [...state.settings.banned, p.id]; saveSettings(); newTrack(); };
+    box.appendChild(b);
+  }
 }
 function saveSettings() { store.save('settings', state.settings); renderLobby(); }
 
@@ -378,7 +447,8 @@ function renderJoin() {
     $('netnote').textContent = '';
     return;
   }
-  if (url !== shownUrl) { $('qr').innerHTML = qrSvg(url, { margin: 2 }); shownUrl = url; }
+  if (url !== shownUrl) { for (const id of ['qr', 'qrMini', 'qrDraft']) $(id).innerHTML = qrSvg(url, { margin: 2 }); shownUrl = url; }
+  for (const id of ['codeMini', 'codeDraft']) $(id).textContent = net.mode === 'peer' ? net.room : 'Join in';
   $('url').textContent = net.mode === 'peer' ? `Game code: ${net.room}` : url.replace(/^https?:\/\//, '');
   const secure = url === net.secureUrl;
   $('netnote').textContent = netStatus
@@ -395,33 +465,49 @@ function renderJoin() {
 function checkAutoStart() {
   if (state.phase !== 'lobby') return;
   const ch = connectedHumans();
-  if (ch.length >= 1 && ch.every((p) => p.ready)) startCountdown();
+  if (ch.length >= 1 && ch.every((p) => p.ready || p.out) && ch.some((p) => p.ready)) begin();
 }
 
 // ---------------- race flow ----------------
 function show(id) {
-  for (const x of ['lobby', 'hud', 'results']) $(x).classList.toggle('hidden', x !== id);
+  for (const x of ['lobby', 'draft', 'hud', 'results']) $(x).classList.toggle('hidden', x !== id);
+  document.body.classList.toggle('res', id === 'results');
+  // a small join code stays on screen, so anyone can scan in mid-race
+  $('joinMini').classList.toggle('hidden', id !== 'hud');
 }
 
 function entrants() {
-  const list = connectedHumans().map((p) => ({ id: p.pid, name: p.name, skin: p.skin, color: skinColor(p.skin), hat: p.hat || 'none', bot: false }));
+  if (betting()) return party.entrants();
+  const list = connectedHumans().filter((p) => !p.out).map((p) => ({ id: p.pid, owner: p.pid, backer: p.name, name: p.name, skin: p.skin, color: skinColor(p.skin), hat: p.hat || 'none', bot: false }));
   const taken = new Set(list.map((e) => e.skin));
   const free = SKINS.filter((s) => !taken.has(s.id)).sort(() => Math.random() - 0.5);
   for (let i = 0; i < state.settings.bots; i++) list.push({ id: 'bot' + i, name: BOT_NAMES[i], skin: (free[i] || SKINS[i]).id, hat: Math.random() < 0.5 ? HATS[1 + Math.floor(Math.random() * (HATS.length - 1))].id : 'none', bot: true });
   return list;
 }
 
-function startCountdown() {
+// the lobby's start button: straight to the grid, or to picking marbles in betting mode
+function begin() {
   if (state.phase !== 'lobby') return;
+  if (betting()) startDraft(); else startCountdown();
+}
+// betting mode: a fresh track and a fresh draw of sixteen marbles to pick from
+function startDraft() {
+  state.phase = 'draft'; state.draftT = DRAFT_TIME; state.sim = null; draftSig = '';
+  party.draw();
+  director.setMode('orbit');
+  show('draft'); renderDraft(true); pushViews(); sfx.play('pop');
+}
+function startCountdown() {
+  if (state.phase !== (betting() ? 'draft' : 'lobby')) return;
   $('pauseBtn').classList.remove('hidden');
   const ents = entrants();
-  if (ents.length < 2) return;
+  if (ents.length < 2) { state.phase = 'lobby'; return; }
   state.sim = new RaceSim(state.track, ents, Math.random, { pickups: state.settings.pickups, tilt: state.settings.steer === 'tilt' });
   world.setMarbles(ents);
   world.syncMarbles(state.sim.marbles, 0, true);
   state.phase = 'countdown';
   // a longer build-up when the booth is on, so the welcome can be heard
-  state.countdownT = caster.enabled ? 8.999 : 3.999;
+  state.countdownT = caster.enabled ? 6.999 : 3.999;
   state.lastCount = 99;
   state.calls = new Set();
   state.worstPos = new Map();
@@ -452,7 +538,7 @@ function startRace() {
   director.setMode('race');
   $('countdown').innerHTML = '<div style="color:var(--gold)">GO!</div>';
   setTimeout(() => { if ($('countdown').textContent === 'GO!') $('countdown').textContent = ''; }, 900);
-  beep(880, 0.35);
+  sfx.play('go');
   caster.line('go', {}, 3, 2);
   pushViews();
 }
@@ -461,7 +547,7 @@ function finishRace() {
   const sim = state.sim;
   state.phase = 'results';
   const st = sim.standings();
-  const order = st.map((m) => ({ id: m.id, name: m.name, skin: m.skin, bot: m.bot, time: m.finished ? m.finishTime : null, gap: m.finished ? null : Math.round(sim.track.finishS - m.s) }));
+  const order = st.map((m) => ({ id: m.owner || m.id, name: m.owner && betting() ? `${m.name} (${nameOf(m.owner)})` : m.owner ? nameOf(m.owner) : m.name, skin: m.skin, bot: !m.owner, time: m.finished ? m.finishTime : null, gap: m.finished ? null : Math.round(sim.track.finishS - m.s) }));
   const humansOrder = order.filter((o) => !o.bot);
   const N = humansOrder.length;
   const picks = [], fixed = [];
@@ -471,17 +557,18 @@ function finishRace() {
     fixed.push({ kind: 'drink', id: humansOrder[N - 1].id, why: 'Last place' });
     if (N >= 3) fixed.push({ kind: 'sip', id: humansOrder[N - 2].id, why: 'Second last' });
   }
-  state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now() };
+  state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now(), nextIn: NEXT_RACE[state.settings.mode], paid: betting() ? party.settle(st) : null };
   // points & podium tally (humans only)
   order.forEach((o, i) => {
     if (o.bot) return;
-    const t = state.tally[o.id] ||= { name: o.name, skin: o.skin, pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0 };
-    t.name = o.name; t.skin = o.skin;
+    const t = ensureTally(o.id);
+    t.name = nameOf(o.id); t.skin = o.skin;
     t.races++; t.pts += POINTS[i] || 0;
     if (i === 0) t.wins++;
     if (i < 3) t.podiums++;
   });
   if (N >= 2) state.tally[humansOrder[N - 1].id].lasts++;
+  sfx.race(0, 0.5);
   for (const p of state.players.values()) p.ready = false;
   if (state.results.done) finalizeDamage();
   store.save('tally', state.tally);
@@ -489,8 +576,8 @@ function finishRace() {
   show('results');
   renderResults();
   pushViews();
-  fanfare();
-  if (humansOrder.length >= 2) caster.line('lastHome', { a: humansOrder[humansOrder.length - 1].name }, 2.5, 8);
+  sfx.play('fanfare');
+  if (humansOrder.length >= 2) caster.line('lastHome', { a: nameOf(humansOrder[humansOrder.length - 1].id) }, 2.5, 8);
 }
 
 function resolvePick(pid, target) {
@@ -523,14 +610,20 @@ function maybeLeaveResults() {
   const R = state.results;
   if (!R?.done) return;
   const ch = connectedHumans();
-  if (ch.length && ch.every((p) => p.ready)) goLobby(true);
+  if (ch.length && ch.every((p) => p.ready || p.out) && ch.some((p) => p.ready)) nextRace();
+}
+// straight into the next one: new track, then the draw (betting) or the grid (racing)
+function nextRace() {
+  goLobby(false);
+  if (betting()) startDraft();
+  else if (entrants().length >= 2) startCountdown();
 }
 
 function goLobby(autoStart) {
   state.paused = false;
   $('pauseMenu').classList.add('hidden');
   state.phase = 'lobby';
-  state.results = null;
+  state.results = null; state.sim = null;
   caster.stop();
   world.clearMarbles();
   $('countdown').textContent = '';
@@ -544,12 +637,13 @@ function goLobby(autoStart) {
 
 // ---------------- pause menu ----------------
 function setPaused(on) {
-  if (on && !['countdown', 'race', 'finishing'].includes(state.phase)) return;
+  if (on && state.phase === 'lobby') return;
+  $('restartBtn').classList.toggle('hidden', !['countdown', 'race', 'finishing'].includes(state.phase));
   state.paused = on;
   $('pauseMenu').classList.toggle('hidden', !on);
   $('pauseBtn').classList.toggle('hidden', on);
   if (on) caster.stop();
-  else caster.say('And we are back underway!', 2, 3, { speaker: 0, energy: 0.6 });
+  else if (state.phase === 'race') caster.say('And we are back underway!', 2, 3, { speaker: 0, energy: 0.6 });
   pushViews();
 }
 // throw this race away and go back to the lobby (nothing goes on the tally)
@@ -565,7 +659,7 @@ function restartRace() {
   $('pauseMenu').classList.add('hidden');
   caster.stop();
   world.clearMarbles();
-  state.phase = 'lobby';
+  state.phase = betting() ? 'draft' : 'lobby';
   startCountdown();
 }
 // from the results: settle any picks still pending, then the menu or a new race
@@ -575,8 +669,7 @@ function leaveResults(raceAgain) {
     for (const k of R.picks) if (!k.target) { const opts = R.humans.filter((h) => h.id !== k.by); k.target = opts[Math.floor(Math.random() * opts.length)].id; }
     finalizeDamage();
   }
-  goLobby(false);
-  if (raceAgain) setTimeout(() => startCountdown(), 300);
+  if (raceAgain) nextRace(); else goLobby(false);
 }
 
 // ---------------- results UI ----------------
@@ -592,9 +685,9 @@ function renderResults() {
     d.innerHTML = `<div class="p"></div><img alt=""><div class="nm"></div><div class="t"></div><div class="pts"></div>`;
     d.querySelector('.p').textContent = medals[i] || i + 1;
     d.querySelector('img').src = skinPreview(o.skin, 64);
-    d.querySelector('.nm').textContent = o.name + (o.bot ? ' (CPU)' : '');
+    d.querySelector('.nm').textContent = o.name + (o.bot && !betting() ? ' (CPU)' : '');
     d.querySelector('.t').textContent = o.time == null ? `DNF · ${o.gap} m to go` : i === 0 ? fmtTime(o.time) : `+${(o.time - winT).toFixed(2)}s`;
-    d.querySelector('.pts').textContent = o.bot ? '' : `+${POINTS[i] || 0} pts`;
+    d.querySelector('.pts').textContent = o.bot ? '' : [POINTS[i] ? `+${POINTS[i]} pts` : '', R.paid?.[o.id] ? `+${R.paid[o.id]} 🪙` : ''].filter(Boolean).join('  ');
     list.appendChild(d);
   });
   $('resTitle').textContent = R.order[0] ? `${R.order[0].name} wins!` : 'Results';
@@ -605,7 +698,7 @@ function renderResults() {
   }
   if (R.order[0]?.bot && R.humans.length >= 2) {
     const n = document.createElement('div'); n.className = 'note';
-    n.textContent = `A CPU marble won, so ${R.humans[0].name} — the best human — gets to pick.`;
+    n.textContent = betting() ? `Nobody backed the winner, so ${nameOf(R.humans[0].id)} had the best marble and gets to pick.` : `A CPU marble won, so ${nameOf(R.humans[0].id)} — the best human — gets to pick.`;
     cons.appendChild(n);
   }
   for (const k of R.picks) {
@@ -620,7 +713,7 @@ function renderResults() {
       c.querySelector('.what').textContent = `is choosing who gets ${word} on their phone… (${left}s)`;
       const opts = c.querySelector('.opts');
       for (const h of R.humans.filter((h) => h.id !== k.by)) {
-        const b = document.createElement('button'); b.textContent = h.name;
+        const b = document.createElement('button'); b.textContent = nameOf(h.id);
         b.onclick = () => resolvePick(k.by, h.id);
         opts.appendChild(b);
       }
@@ -649,7 +742,7 @@ function renderResults() {
     }
     cons.appendChild(wrap);
   }
-  $('nextNote').textContent = R.done ? 'or everyone taps "Ready" on their phone' : 'Waiting for picks… (leaving now picks at random)';
+  $('nextNote').textContent = !R.done ? 'Waiting for picks… (leaving now picks at random)' : state.settings.auto ? `Next race in ${Math.max(0, Math.ceil(R.nextIn))}s. Press P to hold it.` : 'or everyone taps "Ready" on their phone';
 }
 
 // ---------------- race HUD ----------------
@@ -674,19 +767,20 @@ function handleEvents() {
     const isHuman = (id) => { const m = sim.marbles.find((x) => x.id === id); return m && !m.bot; };
     if (e.type === 'lead') { caster.line(isHuman(e.id) && isHuman(e.prev) ? 'leadHuman' : 'lead', { a: name(e.id), b: name(e.prev) }, 2, 3); if (!rateLimited('lead', 2.5)) feedLine(`🔥 ${name(e.id)} takes the lead!`); }
     else if (e.type === 'last') { if (isHuman(e.id)) caster.line(isHuman(e.prev) ? 'escape' : 'last', { a: name(e.id), b: name(e.prev) }, 1.8, 4); if (!rateLimited('last', 6)) feedLine(`🍺 ${name(e.id)} drops to last…`); }
-    else if (e.type === 'jump') { caster.line('jump', { a: name(e.id) }, 0.8, 2.5); if (!rateLimited('jump', 8)) feedLine(`🚀 ${name(e.id)} catches big air!`); }
-    else if (e.type === 'boost') { if (isHuman(e.id)) caster.line('boost', { a: name(e.id) }, 0.7, 2.5); if (!rateLimited('boost' + e.id, 1)) feedLine(`⚡ ${name(e.id)} hits the boost!`); }
+    else if (e.type === 'hop') { sfx.play('boing'); }
+    else if (e.type === 'jump') { sfx.play('whoosh'); caster.line('jump', { a: name(e.id) }, 0.8, 2.5); if (!rateLimited('jump', 8)) feedLine(`🚀 ${name(e.id)} catches big air!`); }
+    else if (e.type === 'boost') { sfx.play('boost'); if (isHuman(e.id)) caster.line('boost', { a: name(e.id) }, 0.7, 2.5); if (!rateLimited('boost' + e.id, 1)) feedLine(`⚡ ${name(e.id)} hits the boost!`); }
     else if (e.type === 'section') { caster.line('section', { a: name(e.id), label: e.label }, 0.6, 3); if (!rateLimited('sec', 4)) feedLine(`📣 ${name(e.id)} leads into ${e.label}`); }
-    else if (e.type === 'clash') { caster.line('clash', { a: name(e.a), b: name(e.b) }, 0.7, 2.5); if (!rateLimited('clash', 7)) feedLine(`💥 Contact between ${name(e.a)} and ${name(e.b)}!`); }
+    else if (e.type === 'clash') { sfx.play('clack'); caster.line('clash', { a: name(e.a), b: name(e.b) }, 0.7, 2.5); if (!rateLimited('clash', 7)) feedLine(`💥 Contact between ${name(e.a)} and ${name(e.b)}!`); }
     else if (e.type === 'pickup') {
-      const pk = sim.pickups[e.index];
+      const pk = sim.pickups[e.index]; sfx.play('puff');
       world.puffAt(pk.s, pk.u, 0.9, '#ffffff', 26, 1.6);
       const m = sim.marbles.find((x) => x.id === e.id);
       if (m && !m.bot) caster.line('pickup', { a: name(e.id), power: POWERS[e.power].name }, 0.5, 3);
       if (m && !m.bot && !rateLimited('pick' + e.id, 2)) feedLine(`💨 ${name(e.id)} grabbed ${POWERS[e.power].icon} ${POWERS[e.power].name}${e.replaced ? ` (dropped ${POWERS[e.replaced].name})` : ''}`);
     }
     else if (e.type === 'power') {
-      const P = POWERS[e.power];
+      const P = POWERS[e.power]; sfx.play({ earthquake: 'quake', freeze: 'freeze', sandbomb: 'boom', shield: 'shield', turbo: 'boost' }[e.power] || 'power');
       const at = world.marblePos(e.id);
       if (at) world.puff(at, P.color, 14, 1);
       for (const t of e.targets) { const tp = world.marblePos(t); if (tp) world.puff(tp, P.color, 10, 0.9); }
@@ -697,13 +791,31 @@ function handleEvents() {
     }
     else if (e.type === 'portal') {
       world.puffAt(e.from, e.u, 0.9, '#ff8a00', 14, 1.1); world.puffAt(e.to, e.u, 0.9, '#2fa4ff', 14, 1.1);
-      caster.line('portal', { a: name(e.id) }, 1.4, 3);
+      sfx.play('whoosh'); caster.line('portal', { a: name(e.id) }, 1.4, 3);
       if (!rateLimited('portal' + e.id, 2)) feedLine(`🌀 ${name(e.id)} takes the portal shortcut!`);
     }
-    else if (e.type === 'tramp') { caster.line('tramp', { a: name(e.id) }, 0.8, 2.5); }
-    else if (e.type === 'bumper') { if (isHuman(e.id)) caster.line('bumper', { a: name(e.id) }, 0.6, 2.5); }
+    else if (e.type === 'tramp') { sfx.play('boing'); caster.line('tramp', { a: name(e.id) }, 0.8, 2.5); }
+    // party parts
+    else if (e.type === 'pipe') { sfx.play(e.kind === 'back' ? 'ooh' : 'whoosh'); const k = { fast: 'pipeFast', slow: 'pipeSlow', back: 'pipeBack' }[e.kind]; caster.line(k, { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('pipe', 4)) feedLine({ fast: `❓ ${name(e.id)} got the FAST pipe!`, slow: `❓ ${name(e.id)} is in the slow pipe…`, back: `❓ ${name(e.id)} is going BACKWARDS!` }[e.kind]); }
+    else if (e.type === 'cannon') { sfx.play('boom'); const at = world.marblePos(e.id); if (at) world.puff(at, '#e8e8e8', 12, 1.5); caster.line('cannon', { a: name(e.id) }, 1, 2.5); }
+    else if (e.type === 'squash') { sfx.play('stomp'); world.shake(0.18); caster.line('squash', { a: name(e.id) }, isHuman(e.id) ? 1.8 : 0.9, 2.5); if (isHuman(e.id) || !rateLimited('squash', 5)) feedLine(`🥞 ${name(e.id)} is flattened!`); }
+    else if (e.type === 'cuplaunch') sfx.play('whoosh');
+    else if (e.type === 'cup') {
+      sfx.play('plop'); const at = world.marblePos(e.id); if (at) world.puff(at, '#f2c14e', 10, 0.9);
+      const m = sim.marbles.find((x) => x.id === e.id);
+      if (m?.owner) { // plop: that's a sip for whoever is on this marble
+        ensureTally(m.owner).sips++; saveTally(); sendTo(m.owner, { t: 'note', text: `🥤 ${m.name} landed in a cup. Take a sip!`, kind: 'drink' });
+        feedLine(`🥤 ${nameOf(m.owner)} lands in a cup. Sip!`); caster.line('cup', { a: name(e.id) }, 2, 3.5);
+      }
+    }
+    else if (e.type === 'whirl') { sfx.play('drain'); caster.line('whirl', { a: name(e.id) }, 0.8, 3); }
+    else if (e.type === 'drain') sfx.play('plop');
+    else if (e.type === 'spin') sfx.play('scratch');
+    else if (e.type === 'fling') { sfx.play('scratch'); caster.line('fling', { a: name(e.id) }, 0.9, 2.5); }
+    else if (e.type === 'wreck') { sfx.play('clang'); caster.line('wreck', { a: name(e.id) }, isHuman(e.id) ? 1.5 : 0.8, 2.5); if (isHuman(e.id) && !rateLimited('wreck' + e.id, 3)) feedLine(`💥 ${name(e.id)} meets the wrecking ball`); }
+    else if (e.type === 'geyser') { sfx.play('steam'); caster.line('geyser', { a: name(e.id) }, 0.7, 2.5); }
     else if (e.type === 'blocked' && !rateLimited('blk', 2)) {
-      caster.line('blocked', { a: name(e.id) }, 1.9, 2.5); feedLine(`🛡️ ${name(e.id)}'s shield blocked it!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#3de1ff', 10, 1); }
+      sfx.play('shield'); caster.line('blocked', { a: name(e.id) }, 1.9, 2.5); feedLine(`🛡️ ${name(e.id)}'s shield blocked it!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#3de1ff', 10, 1); }
     else if (e.type === 'finish') {
       if (e.place === 1) caster.line('win', { a: name(e.id), track: THEMES[sim.track.theme].name }, 4, 5);
       else if (e.place === 2) {
@@ -712,9 +824,9 @@ function handleEvents() {
         else caster.line('podium', { a: name(e.id), nth: NTH[2] }, 1.5, 4);
       }
       else if (e.place === 3) caster.line('podium', { a: name(e.id), nth: NTH[3] }, 1.5, 4);
-      if (e.place === 1) { feedLine(`🏆 ${name(e.id)} WINS!`); state.winnerTime = state.raceTime; beep(660, 0.15); setTimeout(() => beep(990, 0.4), 160); }
+      if (e.place === 1) { feedLine(`🏆 ${name(e.id)} WINS!`); state.winnerTime = state.raceTime; sfx.play('fanfare'); }
       else if (e.place <= 3) feedLine(`🏁 ${name(e.id)} finishes ${['', '1st', '2nd', '3rd'][e.place]}`);
-      else beep(520, 0.06);
+      else sfx.play('tick');
     }
   }
 }
@@ -730,13 +842,15 @@ function renderStandings() {
   st.forEach((m, i) => {
     const gap = m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - st[0].finishTime).toFixed(1) + 's') : i === 0 ? `${Math.max(0, Math.round(sim.track.finishS - m.s))} m` : `−${Math.round(leaderS - m.s)} m`;
     const cls = ['row', i === 0 ? 'p1' : '', m.finished ? 'fin' : '', m.bot ? 'bot' : '', !m.finished && lastTwo.has(i) && state.phase === 'race' ? 'lastzone' : ''].join(' ');
-    html += `<div class="${cls}"><div class="pos">${i + 1}</div><img src="${skinPreview(m.skin, 48)}" alt=""><div class="nm">${esc(m.name)}</div><div class="gap">${gap}</div></div>`;
+    html += `<div class="${cls}"><div class="pos">${i + 1}</div><img src="${skinPreview(m.skin, 48)}" alt=""><div class="nm">${esc(m.name)}${m.backer && betting() ? ` <i>${esc(m.backer)}</i>` : ''}</div><div class="gap">${gap}</div></div>`;
   });
   box.innerHTML = html;
   box.classList.toggle('compact', st.length > 12);
 
   const dots = $('dots');
-  if (dots.children.length !== st.length) { dots.textContent = ''; for (const m of sim.marbles) { const img = document.createElement('img'); img.src = skinPreview(m.skin, 44); img.dataset.id = m.id; dots.appendChild(img); } }
+  // the draw changes every race in betting mode, so go by which marbles they are, not how many
+  const field = sim.marbles.map((m) => m.id + m.skin).join();
+  if (dots.dataset.field !== field) { dots.dataset.field = field; dots.textContent = ''; for (const m of sim.marbles) { const img = document.createElement('img'); img.src = skinPreview(m.skin, 44); img.dataset.id = m.id; dots.appendChild(img); } }
   for (const img of dots.children) {
     const m = sim.marbles.find((x) => x.id === img.dataset.id);
     img.style.left = `calc(14px + (100% - 28px) * ${Math.min(1, m.s / sim.track.finishS).toFixed(4)})`;
@@ -842,7 +956,7 @@ async function checkAi() {
 // ---------------- split-screen pane labels ----------------
 let paneSig = '', lastSide = -1;
 function renderPaneLabels() {
-  const panes = (state.phase === 'race' || state.phase === 'finishing') ? director.panes : null;
+  const panes = (state.phase === 'race' || state.phase === 'finishing') && !director.carousel ? director.panes : null;
   const sig = panes ? panes.map((p) => p.label + JSON.stringify(p.rect)).join('|') : '';
   if (sig === paneSig) return;
   paneSig = sig;
@@ -862,18 +976,7 @@ function renderPaneLabels() {
 }
 
 // ---------------- audio ----------------
-let actx = null;
-function unlockAudio() { if (!actx) { try { actx = new AudioContext(); } catch {} } else actx.resume?.(); }
-function beep(freq, dur, type = 'triangle', vol = 0.18) {
-  if (!actx) return;
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type; o.frequency.value = freq;
-  g.gain.setValueAtTime(vol, actx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
-  o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
-}
-function fanfare() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'square', 0.08), i * 130)); }
-
+function unlockAudio() { sfx.unlock(); applySound(); }
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 5000);
@@ -893,18 +996,78 @@ function broadcastPositions() {
     tz: sim.tempZones.map((z) => [r2(z.s0), r2(z.s1)]),
   });
 }
+// ---------------- betting: pick a marble ----------------
+let draftSig = '';
+function renderDraft(force) {
+  if (state.phase !== 'draft') return;
+  $('draftTimer').textContent = Math.max(0, Math.ceil(state.draftT));
+  $('draftTimer').classList.toggle('hurry', state.draftT < 8);
+  if (!force) return;
+  $('draftTrack').textContent = THEMES[state.track.theme].name;
+  const grid = $('draftGrid'); grid.textContent = ''; grid.classList.toggle('many', party.field.length > 16);
+  for (const f of party.field) {
+    const c = party.marbleCard(f), pid = party.picks.get(f.id), d = document.createElement('div');
+    d.className = 'dcard' + (pid ? ' taken' : '') + (c.by ? ' made' : '');
+    d.innerHTML = '<img alt=""><div class="dn"></div><div class="df"></div><div class="dw"></div>';
+    d.querySelector('img').src = skinPreview(c.skin, 128);
+    d.querySelector('.dn').textContent = c.name;
+    d.querySelector('.df').textContent = c.form.length ? 'Last: ' + c.form.join(' · ') : c.by ? `by ${c.by}` : 'First race';
+    const w = pid && party.wallet(pid), run = w && w.last === f.id ? w.streak + 1 : 1;
+    d.querySelector('.dw').textContent = pid ? nameOf(pid) + (run > 1 ? `  🔥${run}` : '') : 'Free';
+    grid.appendChild(d);
+  }
+  const rich = $('richList'); rich.textContent = '';
+  for (const r of party.rich().slice(0, 8)) {
+    const d = document.createElement('div'); d.innerHTML = '<span></span><b></b>';
+    d.querySelector('span').textContent = r.name; d.querySelector('b').textContent = `${r.coins} 🪙`; rich.appendChild(d);
+  }
+  const ch = connectedHumans(), n = ch.filter((p) => party.pickOf(p.pid)).length;
+  $('draftNote').textContent = ch.length ? `${n} of ${ch.length} have picked. No pick means you sit this one out.` : 'Scan the code to join. The marbles race either way.';
+}
+
+// ---------------- the carousel strip's captions ----------------
+let carEls = new Map(), carTextT = 0;
+function renderCarousel(dt) {
+  const c = ['race', 'finishing'].includes(state.phase) ? director.carousel : null, layer = $('carousel');
+  layer.classList.toggle('hidden', !c); $('hud').classList.toggle('car', !!c);
+  if (!c) { if (carEls.size) { carEls.clear(); layer.textContent = ''; } return; }
+  carTextT -= dt; const text = carTextT <= 0; if (text) carTextT = 0.2;
+  if (carEls.size && !c.cells.some((x) => carEls.has(x.id))) { carEls.clear(); layer.textContent = ''; }
+  for (const x of c.cells) {
+    let el = carEls.get(x.id);
+    if (!el) { el = document.createElement('div'); el.className = 'ccell'; el.innerHTML = '<b></b><span></span><i></i>'; layer.appendChild(el); carEls.set(x.id, el); }
+    el.style.display = x.on ? '' : 'none';
+    if (!x.on) continue;
+    el.style.width = c.w * 100 + '%'; el.style.transform = `translateX(${x.x * innerWidth}px)`;
+    if (text || !el.dataset.p) {
+      const [b, s, i] = el.children; el.dataset.p = x.place;
+      b.textContent = (x.finished ? '🏁' : '') + x.place; b.className = x.place === 1 ? 'p1' : ''; s.textContent = x.name; i.textContent = x.backer || ''; i.style.display = x.backer ? '' : 'none';
+      el.style.setProperty('--c', x.backer ? x.color : 'transparent');
+    }
+  }
+}
+
 const TIME_SCALE = Number(new URLSearchParams(location.search).get('speed')) || 1; // testing aid
 function frame(now) {
   const realDt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-  const dt = state.paused ? 0 : realDt * TIME_SCALE;
+  midnight.tick();
+  const dt = state.paused || midnight.active ? 0 : realDt * TIME_SCALE;
   const sim = state.sim;
 
+  if (state.phase === 'draft') {
+    state.draftT -= dt;
+    // everyone's in: don't make them wait
+    if (state.draftT > 4 && state.draftT < DRAFT_TIME - 3 && party.everyonePicked()) state.draftT = 4;
+    const sec = Math.ceil(state.draftT);
+    if (sec !== state.draftSec) { state.draftSec = sec; renderDraft(sec % 3 === 0); if (sec <= 5 && sec > 0) sfx.play('tick'); pushViews(); }
+    if (state.draftT <= 0) startCountdown();
+  }
   if (state.phase === 'countdown') {
     state.countdownT -= dt;
     const c = Math.ceil(state.countdownT);
     if (c !== state.lastCount && c > 0) {
       state.lastCount = c;
-      if (c <= 3) { $('countdown').innerHTML = `<div>${c}</div>`; beep(440, 0.15); if (c === 3) caster.line('grid', {}, 2.2, 2.5); }
+      if (c <= 3) { $('countdown').innerHTML = `<div>${c}</div>`; sfx.play('beep', 440); if (c === 3) caster.line('grid', {}, 2.2, 2.5); }
       else $('countdown').innerHTML = '<div style="font-size:12vh">GET READY</div>';
       pushViews();
     }
@@ -918,7 +1081,11 @@ function frame(now) {
     // colour commentary when it's been quiet for a while
     if (caster.enabled && caster.quietFor() > 6 && state.raceTime > 5) colourCommentary();
     const doneByTime = state.winnerTime != null && state.raceTime - state.winnerTime > AFTER_WIN_TIMEOUT;
-    if (sim.allFinished() || doneByTime || state.raceTime > 300) {
+    // once every player's marble is home there's nobody left to wait for
+    const mine = sim.marbles.filter((m) => m.owner);
+    if (mine.length && mine.every((m) => m.finished)) state.homeT = (state.homeT || 0) + dt; else state.homeT = 0;
+    sfx.race(sim.standings().filter((m) => !m.finished).slice(0, 5).reduce((a, m, _, l) => a + Math.abs(m.vs) / l.length, 0), state.winnerTime != null ? 1 : 0.3 + 0.5 * Math.pow(Math.min(1, Math.max(0, progress(sim.standings()[0]) / sim.track.finishS)), 3));
+    if (sim.allFinished() || doneByTime || state.homeT > 4 || state.raceTime > 300) {
       state.phase = 'finishing';
       state.finishT = 2.5;
     }
@@ -932,6 +1099,7 @@ function frame(now) {
     state.finishT -= dt;
     if (state.finishT <= 0) finishRace();
   }
+  if (state.phase !== 'race' && state.phase !== 'finishing' || state.paused || midnight.active) sfx.race(0, state.phase === 'countdown' ? 0.25 : state.phase === 'results' ? 0.2 : 0);
   if (state.phase === 'results') {
     // keep marbles settling in the run-out while results show
     sim?.update(dt, false);
@@ -943,15 +1111,22 @@ function frame(now) {
         for (const k of R.picks) if (!k.target) { const opts = R.humans.filter((h) => h.id !== k.by); k.target = opts[Math.floor(Math.random() * opts.length)].id; }
         finalizeDamage(); pushViews();
       }
+      // somebody owed a pick has wandered off: choose for them
+      if (!R.done && (performance.now() - R.startedAt) / 1000 > 6) {
+        const gone = R.picks.filter((k) => !k.target && !state.players.get(k.by)?.connected);
+        for (const k of gone) { const o = R.humans.filter((h) => h.id !== k.by); resolvePick(k.by, o[Math.floor(Math.random() * o.length)].id); }
+      }
+      pushViews();
       renderResults();
     }
+    if (R.done && state.settings.auto) { R.nextIn -= dt; if (R.nextIn <= 0) nextRace(); }
   }
 
-  if (sim && state.phase !== 'lobby') world.syncMarbles(sim.marbles, dt, state.phase !== 'results');
-  const racingNow = sim && state.phase !== 'lobby';
-  world.animate(now / 1000, sim?.started && state.phase !== 'lobby', state.raceTime, racingNow ? sim.t : now / 1000);
+  const racingNow = state.sim === sim && sim && state.phase !== 'lobby' && state.phase !== 'draft';
+  if (racingNow) world.syncMarbles(sim.marbles, dt, state.phase !== 'results');
+  world.animate(now / 1000, racingNow && sim.started, state.raceTime, racingNow ? sim.t : now / 1000);
   world.syncFans(now / 1000, racingNow && sim.started ? sim.marbles.filter((m) => !m.finished).map((m) => m.s) : null);
-  const inRace = sim && state.phase !== 'lobby';
+  const inRace = racingNow;
   world.syncPickups(inRace ? sim.pickups : null, inRace ? sim.t : 0, now / 1000, realDt, state.settings.pickups);
   if (inRace) world.syncTempZones(sim.tempZones);
   director.style = state.settings.camera;
@@ -959,7 +1134,7 @@ function frame(now) {
   const side = ['race', 'finishing'].includes(state.phase) ? director.sidebar : 0;
   if (side !== lastSide) { lastSide = side; $('hud').classList.toggle('side', side > 0); $('hud').style.setProperty('--side', side + 'px'); document.body.style.setProperty('--side', side + 'px'); $('subtitle').classList.toggle('side', side > 0); }
   director.update(dt, sim);
-  renderPaneLabels();
+  renderPaneLabels(); renderCarousel(realDt);
 
   hudT += dt;
   if (hudT > 0.1 && (state.phase === 'race' || state.phase === 'finishing' || state.phase === 'countdown')) {
@@ -984,4 +1159,4 @@ net.start();
 requestAnimationFrame(frame);
 
 // handy for testing from the browser console
-window.mm = { state, startCountdown, newTrack, world, director, net };
+window.mm = { state, startCountdown, begin, newTrack, world, director, net, party, midnight, sfx };

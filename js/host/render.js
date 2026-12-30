@@ -5,6 +5,8 @@ import { DS, MARBLE_R, START_S, worldPos, frameAt, surfH, surfSlope, renderH, LI
 import { gateAmp } from './sim.js';
 import { skinCanvas, skinMaterial, SKIN_BY_ID } from '../skins.js';
 import { buildFeatures, animateFeatures, buildSky, buildThemeDecor, buildFans } from './extras.js';
+import { buildParts, animateParts } from './parts.js';
+import { buildMapDecor } from './maps.js';
 import { makeHat, animateHat } from './hats3d.js';
 
 export class World {
@@ -75,8 +77,8 @@ export class World {
     this.scene.fog = new THREE.Fog(T.horizon, T.fog[0], T.fog[1]);
     this.hemi.color.set(T.sky); this.hemi.groundColor.set(T.ground[2]);
     this.sun.color.set(T.sun);
-    this.sun.intensity = track.theme === 'lava' ? 1.4 : 2.3;
-    this.hemi.intensity = track.theme === 'lava' ? 0.7 : 1.1;
+    this.sun.intensity = T.sunI ?? (track.theme === 'lava' ? 1.4 : 2.3);
+    this.hemi.intensity = T.hemiI ?? (track.theme === 'lava' ? 0.7 : 1.1);
 
     const smp = track.samples;
     const P = (s, u, h) => { worldPos(track, s, u, h, this.tmp); return new THREE.Vector3(this.tmp.x, this.tmp.y, this.tmp.z); };
@@ -236,8 +238,11 @@ export class World {
 
     // wacky features, skies, world scenery and the crowd
     this.features = buildFeatures(track, g);
+    this.parts = buildParts(track, g);
     g.add(buildSky(track, box.getCenter(new THREE.Vector3())));
     g.add(buildThemeDecor(track, terrain));
+    this.mapDecor = buildMapDecor(track, terrain, box.getCenter(new THREE.Vector3()));
+    if (this.mapDecor) g.add(this.mapDecor.group);
     this.fans = buildFans(track, terrain);
     g.add(this.fans.group);
     this.fans.update(0, null);
@@ -322,12 +327,19 @@ export class World {
       const mat = new THREE.MeshPhysicalMaterial({ map: tex, ...skinMaterial(SKIN_BY_ID[e.skin] || {}), emissive: 0x000000 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
-      const label = nameSprite(e.name, e.bot);
+      const label = nameSprite(e.label || e.name, e.bot);
       this.scene.add(mesh, label);
       const hat = e.hat && e.hat !== 'none' ? makeHat(e.hat) : null;
       if (hat) this.scene.add(hat);
       this.marbles.set(e.id, { mesh, label, hat, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0)), last: null });
     }
+  }
+
+  // someone started backing this marble: put their name on its tag
+  relabel(id, text) {
+    const vis = this.marbles.get(id); if (!vis) return;
+    this.scene.remove(vis.label); vis.label.material.map.dispose(); vis.label.material.dispose();
+    vis.label = nameSprite(text, false); this.scene.add(vis.label);
   }
 
   // place marbles from sim state
@@ -353,13 +365,21 @@ export class World {
       vis.last = pos;
       vis.mesh.position.copy(pos);
       vis.mesh.quaternion.copy(vis.q);
+      if (sm.squashT > 0) {
+        // flat as a pancake under a stomper, popping back at the end
+        const flat = Math.min(1, 0.2 + Math.max(0, 0.25 - sm.squashT) * 3.2);
+        vis.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...fr.u));
+        vis.mesh.scale.set(1.7 - 0.7 * flat, flat, 1.7 - 0.7 * flat);
+        vis.mesh.position.addScaledVector(new THREE.Vector3(...fr.u), -MARBLE_R * (1 - flat)); vis.flat = true;
+      } else if (vis.flat) { vis.mesh.scale.setScalar(1); vis.flat = false; }
+      vis.mesh.visible = !sm.hidden;
       vis.label.position.set(pos.x, pos.y + (vis.hat ? 1.45 : 1.05), pos.z);
       if (vis.hat) {
         // hats float just above the marble and face the way it's going; they never roll
         vis.hat.position.set(pos.x, pos.y + MARBLE_R + 0.07 + Math.sin(performance.now() / 260 + pos.x) * 0.03, pos.z);
         const fr2 = frameAt(tr, sm.s);
         vis.hat.rotation.set(0, Math.atan2(fr2.f[0], fr2.f[2]), 0);
-        vis.hat.visible = sm.ghostT > 0 ? Math.floor(performance.now() / 120) % 2 === 0 : true;
+        vis.hat.visible = sm.hidden ? false : sm.ghostT > 0 ? Math.floor(performance.now() / 120) % 2 === 0 : true;
       }
       // keep name tags a readable, steady size on screen whether near or far
       const ls = Math.max(0.42, Math.min(1.7, pos.distanceTo(this.camera.position) * 0.075));
@@ -392,6 +412,8 @@ export class World {
   animate(time, raceStarted, startT, simT = time) {
     if (!this.track) return;
     animateFeatures(this.features, simT);
+    animateParts(this.parts, simT);
+    this.mapDecor?.animate?.(time);
     for (const vis of this.marbles.values()) if (vis.hat) animateHat(vis.hat, time);
     for (const gt of this.gates) {
       const d = gt.def;
@@ -422,7 +444,8 @@ export class World {
     if (many) {
       const c = new THREE.Vector3(); let n = 0;
       for (const vis of this.marbles.values()) { c.add(vis.mesh.position); n++; }
-      if (n) { c.divideScalar(n); this.updateShadowFocus(c); }
+      if (this.panes.shadow) this.updateShadowFocus(this.panes.shadow);
+      else if (n) { c.divideScalar(n); this.updateShadowFocus(c); }
       r.shadowMap.needsUpdate = true;
     }
     for (const p of this.panes) {
@@ -430,6 +453,7 @@ export class World {
       r.setViewport(x, y, w, h); r.setScissor(x, y, w, h);
       if (this.shakeT > 0) p.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 0));
       if (!many) this.updateShadowFocus(p.focus);
+      this.sparks.points.material.size = 0.2 * p.rect.h; // point sizes go by the whole window, so shrink them to fit the pane
       const vis = p.followId && this.marbles.get(p.followId);
       this.marker.visible = !!vis && this.panes.length > 1;
       if (vis) {
@@ -442,9 +466,11 @@ export class World {
       for (const vis of this.marbles.values()) {
         const ls = Math.max(0.42, Math.min(2.4, vis.mesh.position.distanceTo(p.camera.position) * 0.075));
         vis.label.scale.set(1.5 * ls, 0.375 * ls, 1);
+        vis.label.visible = !p.noTags && vis.mesh.visible; // the small cams have captions instead
       }
       r.render(this.scene, p.camera);
     }
+    this.sparks.points.material.size = 0.2;
     r.setScissorTest(false);
     r.setViewport(0, 0, W, H);
     this.marker.visible = false;
@@ -632,7 +658,7 @@ function buildTerrain(track, T) {
       h = Math.min(ravine, hill + noise) * (1 - t) + (hill + noise) * t;
     } else if (a < foot && !endCap) {
       e = 0;
-      h = a < n.hw ? n.y + n.ly * du - 1.4 : n.y + n.ly * du + renderH(n, a) - 0.3;
+      h = a < n.hw ? n.y + n.ly * du - 1.4 - (n.bowlR ? 2 : 0) : n.y + n.ly * du + renderH(n, a) - 0.3;
     } else {
       e = endCap ? Math.max(0, Math.abs(df) - 0.4) : a - foot;
       const edgeU = endCap ? 0 : Math.sign(du) * foot;
@@ -760,7 +786,7 @@ function buildDecor(track, T, terrain) {
   const rocks = [], plants = [];
   for (const sp of spots) (rand() < 0.28 ? rocks : plants).push(sp);
   const rockGeo = new THREE.DodecahedronGeometry(1, 0); rockGeo.scale(1.2, 0.7, 1); rockGeo.translate(0, 0.25, 0);
-  addInstanced(rockGeo, new THREE.MeshStandardMaterial({ color: T.rockColor, roughness: 1, flatShading: true }), rocks);
+  if (T.rocks !== false) addInstanced(rockGeo, new THREE.MeshStandardMaterial({ color: T.rockColor, roughness: 1, flatShading: true }), rocks);
 
   if (T.decor === 'trees') {
     addInstanced(cyl(0.18, 0.25, 1.6, 0.8), mat(0x6b4423), plants);
@@ -909,7 +935,7 @@ function makeSparks() {
   const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.18, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.2, map: canvasTex(32, 32, (c) => { const g = c.createRadialGradient(16, 16, 1, 16, 16, 15); g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 32, 32); }, false), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   points.frustumCulled = false;
   const life = new Float32Array(N), vel = new Float32Array(N * 3);
   let next = 0;

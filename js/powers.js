@@ -39,3 +39,15 @@ export function rollPower(p, tilt, rand = Math.random) {
   for (const k in w) { x -= w[k]; if (x <= 0) return k; }
   return 'turbo';
 }
+
+// What each power-up costs in the phone shop (betting mode), in coins.
+export const PRICES = { shield: 40, sandbomb: 45, magnet: 50, ghost: 50, turbo: 60, bonk: 70, scramble: 90, freeze: 100, swap: 130, earthquake: 150 };
+// Coins for one passed mini-game, before the loyalty multiplier.
+export const GAME_PAY = 10;
+// Sticking with the same marble race after race: 1st, 2nd, 3rd… race in a row.
+export const LOYALTY = [1, 1.5, 2, 2.5, 3];
+// Real drinks earn coins once somebody else says they saw it. `wait` is seconds between them.
+export const DRINKS = {
+  sip: { name: 'Sip', icon: '🥃', coins: 25, wait: 45 },
+  skull: { name: 'Skull', icon: '🍺', coins: 120, wait: 600 },
+};

@@ -1,5 +1,5 @@
 // Modular track generator.
-// A track is built from "modules" (hairpin, split, bridge, peg forest, jump...)
+// A track is built from "modules" (hairpin, split, bridge, whirlpool, jump...)
 // laid down by a turtle that descends a hill. The track is a channel dug into
 // the hillside: a curved U-shaped trough, like Jelle's Sand Marble Rally.
 // The result is sampled every DS units along the centreline; the physics and
@@ -68,6 +68,55 @@ export const THEMES = {
     slow: { name: 'Static Field', color: 0x5a3a8a, mu: 0.32 }, fast: { name: 'Hyperlane', color: 0x3de1ff },
     decor: 'neon', water: null, muScale: 0.9, sun: 0xb9a6ff, stars: true, glow: true,
   },
+  nye: {
+    name: "New Year's Eve", sky: 0x060a24, horizon: 0x2c2560, fog: [70, 330],
+    ground: [0x26304f, 0x313c61, 0x1a2140], rockColor: 0x39406b,
+    floor: 0xe6d6a4, wall: 0x6a5a86, rail: 0xffd23f, accent: 0xffd23f,
+    slow: { name: 'Spilled Champagne', color: 0xe0b64f, mu: 0.33 }, fast: { name: 'Sparkler Strip', color: 0xffd23f },
+    decor: 'nye', water: 0x12305e, muScale: 0.95, sun: 0xc9d2ff, sunI: 1.5, hemiI: 1.0, stars: true, rocks: false,
+  },
+  party: {
+    name: 'House Party', sky: 0x1a0b33, horizon: 0x6b2a6f, fog: [80, 340],
+    ground: [0x9a6236, 0xaf7443, 0x7d4c28], rockColor: 0x7d4c28,
+    floor: 0xf3ead8, wall: 0xc9b79a, rail: 0xff3d7f, accent: 0x3de1ff,
+    slow: { name: 'Beer Spill', color: 0xd9962a, mu: 0.34 }, fast: { name: 'Dance Floor', color: 0xff3dbe },
+    decor: 'party', water: null, muScale: 0.95, sun: 0xffe3c4, sunI: 1.9, hemiI: 1.2, rocks: false,
+  },
+  beach: {
+    name: 'Beach Day', sky: 0x4fb7f0, horizon: 0xe3f7ff, fog: [80, 330],
+    ground: [0xf0d9a0, 0xf7e6b8, 0xdcbf82], rockColor: 0xb59a78,
+    floor: 0xe2bd7c, wall: 0xb98a4c, rail: 0xffffff, accent: 0xff6b4a,
+    slow: { name: 'Wet Sand', color: 0x9b7746, mu: 0.35 }, fast: { name: 'Boardwalk Dash', color: 0x20c7c1 },
+    decor: 'beach', water: 0x23b5d3, muScale: 1, sun: 0xfff4da,
+  },
+  casino: {
+    name: 'Casino Royale', sky: 0x16040f, horizon: 0x5a1230, fog: [80, 330],
+    ground: [0x0f6b3d, 0x128049, 0x0a5230], rockColor: 0x0a5230,
+    floor: 0xd8b36a, wall: 0x7a1424, rail: 0xffd23f, accent: 0xe8152f,
+    slow: { name: 'Sticky Carpet', color: 0x5d0f2c, mu: 0.33 }, fast: { name: 'High Roller Strip', color: 0xffd23f },
+    decor: 'casino', water: null, muScale: 0.95, sun: 0xffe2b0, sunI: 1.9, hemiI: 1.1, rocks: false,
+  },
+  graveyard: {
+    name: 'Haunted Graveyard', sky: 0x0b1020, horizon: 0x3c4a5e, fog: [28, 165],
+    ground: [0x2f3b2c, 0x3c4a35, 0x222b22], rockColor: 0x565c63,
+    floor: 0x7d6f60, wall: 0x3d342c, rail: 0x9be86b, accent: 0xff7a1a,
+    slow: { name: 'Grave Mud', color: 0x33271d, mu: 0.35 }, fast: { name: 'Ghost Trail', color: 0x7dffb0 },
+    decor: 'graveyard', water: null, muScale: 1, sun: 0xb8cbff, sunI: 1.5, hemiI: 0.95, stars: true,
+  },
+  dino: {
+    name: 'Dino Jungle', sky: 0x7fcfc0, horizon: 0xe6f5cf, fog: [50, 230],
+    ground: [0x3f7d2c, 0x5a9a3a, 0x2c5f22], rockColor: 0x6e6a58,
+    floor: 0xb98d5a, wall: 0x6b4526, rail: 0xf4ead0, accent: 0xff7a1a,
+    slow: { name: 'Tar Pit', color: 0x1d1a1a, mu: 0.36 }, fast: { name: 'Stampede Strip', color: 0xffa51f },
+    decor: 'dino', water: 0x3c9a8a, muScale: 1, sun: 0xfff0c4,
+  },
+  outback: {
+    name: 'Outback', sky: 0x3f9be8, horizon: 0xffdcae, fog: [70, 310],
+    ground: [0xb9532a, 0xcb6a3a, 0x9a3f1e], rockColor: 0x8a3a1c,
+    floor: 0xd98a55, wall: 0x8a3c1e, rail: 0xf4e3c1, accent: 0x1f8a4c,
+    slow: { name: 'Bulldust', color: 0xe0a374, mu: 0.36 }, fast: { name: 'Road Train Lane', color: 0xffe14d },
+    decor: 'outback', water: null, muScale: 1.03, sun: 0xffe6bf,
+  },
 };
 export const THEME_KEYS = Object.keys(THEMES);
 
@@ -94,6 +143,8 @@ export function surfH(sm, u) {
     const w = sm.div + 0.7;
     if (a < w) { const t = 1 - (a / w) * (a / w); h = Math.max(h, 1.2 * t * Math.min(1, sm.div / 0.5)); }
   }
+  // a round bowl sunk into the floor (the whirlpool)
+  if (sm.bowlR) { const q = (sm.bowlD * sm.bowlD + u * u) / (sm.bowlR * sm.bowlR); if (q < 1) h -= sm.bowlH * (1 - q); }
   return h + (sm.ramp || 0);
 }
 
@@ -135,17 +186,6 @@ const MODULES = {
   spiral: { label: 'Spiral', make(r, dir) {
     const a = 210 + r() * 40, R = 11.5;
     return { pieces: [{ len: R * a * D2R, turn: a * dir, slope: 8.5 }] };
-  } },
-  pegs: { label: 'Peg Forest', make(r, dir) {
-    const len = 30, f = { pegs: [] };
-    let row = 0;
-    // rows of 3 and 2 pegs; every gap is wider than a marble and the edge pegs
-    // hug the walls so nothing can be pinned
-    for (let s = 5; s < len - 4; s += 3.1, row++) {
-      const us = row % 2 ? [-1.2, 1.2] : [-2.62, 0, 2.62];
-      for (const u of us) if (Math.abs(u) > 2 || r() < 0.85) f.pegs.push({ s: s + (r() - 0.5) * 0.4, u: u + (Math.abs(u) > 2 ? 0 : (r() - 0.5) * 0.2), r: 0.2 });
-    }
-    return { pieces: [{ len, turn: r() * 25 * dir, slope: 12.5 }], feats: f };
   } },
   split: { label: 'The Split', make(r, dir) {
     const len = 46, W = 4.5;
@@ -203,15 +243,6 @@ Object.assign(MODULES, {
     pieces.push({ len: 6, turn: 0, slope: 8 });
     return { pieces };
   } },
-  bumpers: { label: 'Pinball Alley', make(r, dir) {
-    // springy round bumpers that kick marbles away, like a pinball table
-    const b = [];
-    for (let s = 6, k = 0; s < 30; s += 4.5, k++) {
-      const us = k % 2 ? [-1.1, 1.1] : [0];
-      for (const u of us) b.push({ s: s + (r() - 0.5) * 0.6, u: u + (r() - 0.5) * 0.3, r: 0.42 });
-    }
-    return { pieces: [{ len: 36, turn: r() * 14 * dir, slope: 9 }], feats: { bumpers: b } };
-  } },
   windmill: { label: 'The Windmill', make(r, dir) {
     // a big spinning bar right across the channel
     const w = [{ s: 14, len: BASE_HW - 0.5, omega: (1.3 + r() * 0.6) * (r() < 0.5 ? 1 : -1), phase: r() * 6.28 }, { s: 26, len: BASE_HW - 0.5, omega: (1.0 + r() * 0.6) * (r() < 0.5 ? 1 : -1), phase: r() * 6.28 }];
@@ -244,18 +275,131 @@ Object.assign(MODULES, {
   } },
 });
 
+// ---------- party modules ----------
+// Several of these take hold of a marble for a moment (a pipe, a cannon, a cup…);
+// js/host/sim.js moves held marbles along a script and then lets them go.
+const widen = (W, a, b, c, d) => (s) => BASE_HW + (W - BASE_HW) * smooth01((s - a) / (b - a)) * (1 - smooth01((s - c) / (d - c)));
+Object.assign(MODULES, {
+  pipes: { label: 'Mystery Pipes', make(r) {
+    // three pipes: one quick, one slow, one spits you out behind. Shuffled per track.
+    const kinds = ['fast', 'slow', 'back'];
+    shuffle(kinds, r);
+    return {
+      pieces: [{ len: 50, turn: 0, slope: 6.5, hw: widen(4.2, 2, 9, 39, 47) }],
+      feats: { pipes: [{ sIn: 16, sOut: 37, sBack: 6, us: [2.75, 0, -2.75], kinds }], nopick: [{ s0: 2, s1: 42 }] },
+    };
+  } },
+  cannon: { label: 'The Cannon', make() {
+    return {
+      pieces: [{ len: 54, turn: 0, slope: 6, gap: [14, 34], noRamp: true }],
+      feats: { cannons: [{ sIn: 9, sOut: 38, gap0: 14, gap1: 34 }], nopick: [{ s0: 3, s1: 44 }] },
+    };
+  } },
+  stompers: { label: 'The Stompers', make(r, dir) {
+    const st = [];
+    [8, 16, 24].forEach((s, k) => st.push({ s, u: (k % 2 ? -1 : 1) * dir * 1.15, w: 2.9, d: 1.8, period: 2.5 + r() * 0.5, phase: r() * 3 }));
+    return { pieces: [{ len: 33, turn: r() * 8 * dir, slope: 7.5 }], feats: { stompers: st, nopick: [{ s0: 6, s1: 26 }] } };
+  } },
+  cups: { label: 'Cup Pong', make() {
+    // a launch ramp, then a rack of six giant cups to clear
+    const cups = [{ ds: 9, u: 0 }, { ds: 11.4, u: 1.25 }, { ds: 11.4, u: -1.25 }, { ds: 13.8, u: 2.5 }, { ds: 13.8, u: 0 }, { ds: 13.8, u: -2.5 }];
+    return {
+      pieces: [{ len: 46, turn: 0, slope: 6.5, hw: widen(4.1, 8, 15, 30, 40) }],
+      feats: { cuppong: [{ s: 11, sOut: 31, cups }], zones: [{ s0: 4, s1: 10, type: 'fast' }], nopick: [{ s0: 2, s1: 36 }] },
+    };
+  } },
+  whirl: { label: 'The Whirlpool', make(r) {
+    return {
+      pieces: [{ len: 40, turn: 0, slope: 4.5, hw: widen(5.2, 1, 7, 18, 25), bowl: { s: 12.5, R: 4.7, h: 2.1 } }],
+      feats: { whirls: [{ sc: 12.5, R: 4.7, sOut: 26, dir: r() < 0.5 ? 1 : -1 }], nopick: [{ s0: 2, s1: 30 }] },
+    };
+  } },
+  drawbridge: { label: 'The Drawbridge', make(r) {
+    const flat = (s) => smooth01((s - 11) / 5) * (1 - smooth01((s - 24) / 5));
+    return {
+      pieces: [{ len: 36, turn: 0, slope: 6, gap: [17, 23], noRamp: true, flat }],
+      feats: { drawbridges: [{ s: 17, gap0: 17, gap1: 23, period: 8, phase: r() * 8 }], nopick: [{ s0: 10, s1: 26 }] },
+    };
+  } },
+  belts: { label: 'Conveyor Belts', make(r, dir) {
+    // two lanes, one pushing on and one dragging back; they swap over half way
+    const L = [0.08, 9], R = [-9, -0.08], a = dir > 0;
+    return {
+      pieces: [{ len: 36, turn: r() * 10 * dir, slope: 7 }],
+      feats: { belts: [
+        { s0: 5, s1: 16, u0: (a ? L : R)[0], u1: (a ? L : R)[1], dir: 1 }, { s0: 5, s1: 16, u0: (a ? R : L)[0], u1: (a ? R : L)[1], dir: -1 },
+        { s0: 19, s1: 30, u0: (a ? R : L)[0], u1: (a ? R : L)[1], dir: 1 }, { s0: 19, s1: 30, u0: (a ? L : R)[0], u1: (a ? L : R)[1], dir: -1 },
+      ] },
+    };
+  } },
+  wreckers: { label: 'Wrecking Balls', make(r, dir) {
+    const w = [];
+    for (const s of [8, 16, 24]) w.push({ s, L: 5.2, amp: 0.6, speed: 1.7 + r() * 0.5, phase: r() * 6.28, r: 0.85 });
+    return { pieces: [{ len: 33, turn: r() * 8 * dir, slope: 7.5 }], feats: { wreckers: w, nopick: [{ s0: 6, s1: 26 }] } };
+  } },
+  turntable: { label: 'DJ Turntable', make(r) {
+    const flat = (s) => smooth01((s - 3) / 4) * (1 - smooth01((s - 19) / 5));
+    return {
+      pieces: [{ len: 44, turn: 0, slope: 4.5, hw: widen(5.2, 1, 7, 18, 26), flat }],
+      feats: { decks: [{ sc: 12.5, R: 4.5, sOut: 26, omega: (r() < 0.5 ? 1 : -1) * 4.4 }], nopick: [{ s0: 2, s1: 34 }] },
+    };
+  } },
+  geysers: { label: 'Geyser Field', make(r, dir) {
+    const v = [];
+    [[7, 1.2], [10.5, -1], [14, 0.4], [18, -1.4], [21.5, 1.1], [25, -0.2]].forEach(([s, u]) => v.push({ s, u: u + (r() - 0.5) * 0.5, period: 2.8 + r() * 0.9, phase: r() * 4 }));
+    return { pieces: [{ len: 33, turn: r() * 14 * dir, slope: 7.5 }], feats: { geysers: v, nopick: [{ s0: 5, s1: 27 }] } };
+  } },
+  fans: { label: 'Fan Alley', make(r, dir) {
+    return {
+      pieces: [{ len: 36, turn: r() * 6 * dir, slope: 7.5 }],
+      feats: { fans: [9, 18, 27].map((s, k) => ({ s, side: (k % 2 ? -1 : 1) * dir, phase: r() * 6.28 })) },
+    };
+  } },
+});
+
+// ---------- moving parts ----------
+// Where each moving part is at race time t. The physics, the 3D view and the
+// phone radar all use these, so they always agree.
+const cyc = (x, n) => ((x % n) + n) % n;
+// 1 = right up, 0 = slammed down
+export function stomperLift(st, t) {
+  const p = cyc(t + st.phase, st.period) / st.period;
+  if (p < 0.6) return 1;
+  if (p < 0.65) return 1 - (p - 0.6) / 0.05;
+  if (p < 0.8) return 0;
+  return (p - 0.8) / 0.2;
+}
+export const stomperSlamming = (st, t) => { const p = cyc(t + st.phase, st.period) / st.period; return p >= 0.62 && p < 0.68; };
+// 0 = flat and open, 1 = raised and shut
+export function drawbridgeLift(d, t) {
+  const p = cyc(t + d.phase, d.period) / d.period;
+  if (p < 0.52) return 0;
+  if (p < 0.6) return smooth01((p - 0.52) / 0.08);
+  if (p < 0.9) return 1;
+  return 1 - smooth01((p - 0.9) / 0.1);
+}
+export const wreckerAngle = (w, t) => w.amp * Math.sin(t * w.speed + w.phase);
+export function geyserJet(g, t) { const p = cyc(t + g.phase, g.period); return p < 0.9 ? Math.sin((Math.PI * p) / 0.9) : 0; }
+export const fanGust = (f, t) => 0.45 + 0.55 * Math.pow(Math.sin(t * 0.9 + f.phase), 2);
+
 function smooth01(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
 
-const FEATURE_MODULES = ['pegs', 'split', 'bridge', 'sandtrap', 'humps', 'jump', 'gates', 'plunge', 'chute', 'waves', 'bumpers', 'windmill', 'portal', 'tramps'];
+// every track mixes a few classics, a few plain stretches and plenty of wacky ones
+const CLASSICS = ['split', 'bridge', 'jump'];
+const PLAIN = ['sandtrap', 'humps', 'gates', 'plunge', 'chute', 'waves'];
+const WACKY = ['pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'belts', 'wreckers', 'turntable', 'geysers', 'fans', 'windmill', 'portal', 'tramps'];
+const MIX = { short: [1, 3, 1], medium: [2, 4, 2], long: [3, 6, 2] }; // classics, wacky, plain
+// every part the lobby can switch off, with its name
+export const PARTS = [...WACKY, ...CLASSICS, ...PLAIN].map((id) => ({ id, label: { sandtrap: 'Slow Trap', chute: 'Speed Chute' }[id] || MODULES[id].label }));
 const BEND_MODULES = ['sweeper', 'hairpin', 'chicane', 'spiral', 'sweeper', 'slalom'];
 
-export const LENGTHS = { short: 5, medium: 8, long: 11 }; // number of feature modules
 
 // ---------------- generator ----------------
-export function generateTrack({ seed = (Math.random() * 1e9) | 0, theme = 'meadow', length = 'medium' } = {}) {
+export function generateTrack({ seed = (Math.random() * 1e9) | 0, theme = 'meadow', length = 'medium', banned = [] } = {}) {
   let best = null;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const t = buildOnce(seed + attempt * 7919, theme, length);
+  for (let attempt = 0; attempt < 60; attempt++) {
+    // very long shot, but never come back empty-handed: try a shorter course
+    const t = buildOnce(seed + attempt * 7919, theme, attempt < 50 ? length : 'short', banned);
     if (!t) continue;
     if (!best || t.conflicts < best.conflicts) best = t;
     if (t.conflicts === 0) break;
@@ -264,33 +408,29 @@ export function generateTrack({ seed = (Math.random() * 1e9) | 0, theme = 'meado
 }
 
 // Rebuild one exact track from its seed (phones use this to draw their radar).
-export function buildTrackFromSeed(seed, theme, lengthKey) { return buildOnce(seed, theme, lengthKey); }
+export function buildTrackFromSeed(seed, theme, lengthKey, banned = []) { return buildOnce(seed, theme, lengthKey, banned); }
 
 // Clearance between two parts of the track that are far apart along the course.
 // The channel is dug into a single hillside, so it may never cross itself.
 const CLEAR = 7;
 
-function buildOnce(seed, themeKey, lengthKey) {
+function buildOnce(seed, themeKey, lengthKey, banned = []) {
   const r = mulberry(seed);
   const theme = THEMES[themeKey];
-  const nFeat = LENGTHS[lengthKey] || 8;
-
-  // features in random order; always a split, a bridge and a jump
-  // every track gets a split, a bridge, a jump, and at least one wacky module
-  const must = ['split', 'bridge', 'jump', ['bumpers', 'windmill', 'portal', 'tramps'][Math.floor(r() * 4)]];
-  const pool = FEATURE_MODULES.filter((m) => !must.includes(m));
-  const feats = [...must];
-  while (feats.length < nFeat) {
-    const m = pool[Math.floor(r() * pool.length)];
-    if (feats.filter((x) => x === m).length < 2) feats.push(m);
-  }
+  // draw this course's parts, skipping any switched off in the lobby
+  const [nClassic, nWacky, nPlain] = MIX[lengthKey] || MIX.medium;
+  const draw = (list, n) => { const l = list.filter((m) => !banned.includes(m)); shuffle(l, r); return l.slice(0, n); };
+  const feats = [...draw(CLASSICS, nClassic), ...draw(WACKY, nWacky), ...draw(PLAIN, nPlain)];
+  const nFeat = nClassic + nWacky + nPlain;
+  const allowed = [...CLASSICS, ...WACKY, ...PLAIN].filter((m) => !banned.includes(m));
+  while (feats.length < nFeat) feats.push(allowed.length ? allowed[Math.floor(r() * allowed.length)] : 'chute');
   shuffle(feats, r);
   for (let i = 1; i < feats.length; i++) if (feats[i] === feats[i - 1]) { const j = (i + 2) % feats.length; [feats[i], feats[j]] = [feats[j], feats[i]]; }
 
   const st = { x: 0, z: 0, yaw: 0, s: 0 };
   const placed = [];   // coarse points of everything laid so far
   const pieces = [];
-  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], bumpers: [], windmills: [], portals: [], tramps: [] };
+  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], windmills: [], portals: [], tramps: [], pipes: [], cannons: [], stompers: [], cuppong: [], whirls: [], drawbridges: [], belts: [], wreckers: [], decks: [], geysers: [], fans: [], nopick: [] };
   const sections = [];
 
   // lay a module only if it keeps clear of the track already laid
@@ -307,7 +447,7 @@ function buildOnce(seed, themeKey, lengthKey) {
       for (const p of built.pieces) { p.s0 = st.s; pieces.push(p); traceTurtle(st, p, placed); }
       if (built.feats) for (const [k, l] of Object.entries(built.feats)) for (const f of l) {
         const g = { ...f };
-        for (const key of ['s', 's0', 's1', 'gap0', 'gap1', 'sIn', 'sOut']) if (key in g) g[key] += s0;
+        for (const key of ['s', 's0', 's1', 'gap0', 'gap1', 'sIn', 'sOut', 'sBack', 'sc']) if (key in g) g[key] += s0;
         featuresAll[k].push(g);
       }
       sections.push({ s0, s1: st.s, mod, label });
@@ -358,18 +498,18 @@ function buildOnce(seed, themeKey, lengthKey) {
 function placePickups(samples, finishS, feats, r) {
   const out = [];
   const blocked = (s) =>
+    feats.nopick.some((n) => s > n.s0 && s < n.s1) ||
     feats.jumps.some((j) => s > j.gap0 - 12 && s < j.gap1 + 4) ||
     feats.bridges.some((b) => s > b.s0 - 4 && s < b.s1 + 4) ||
     feats.pegs.some((p) => Math.abs(p.s - s) < 2.5) ||
     feats.gates.some((g) => Math.abs(g.s - s) < 6) ||
     feats.bumps.some((b) => Math.abs(b.s - s) < 2) ||
-    feats.bumpers.some((b) => Math.abs(b.s - s) < 2.5) ||
     feats.windmills.some((w) => Math.abs(w.s - s) < 4) ||
     feats.tramps.some((t) => Math.abs(t.s - s) < 6) ||
     feats.portals.some((p) => s > p.sIn - 3 && s < p.sOut + 2);
   for (let s = 32; s < finishS - 20; s += 55 + r() * 15) {
     let ss = s;
-    for (let k = 0; k < 12 && blocked(ss); k++) ss += 3;
+    for (let k = 0; k < 16 && blocked(ss); k++) ss += 3;
     if (blocked(ss) || ss > finishS - 20) continue;
     const sm = samples[Math.round(ss / DS)];
     const us = sm.div > 0.3
@@ -399,7 +539,7 @@ function sampleTrack(pieces, length) {
   const N = Math.floor(length / DS) + 1;
   const kappa = new Float32Array(N), slope = new Float32Array(N), hw = new Float32Array(N), div = new Float32Array(N);
   const flat = new Float32Array(N), ramp = new Float32Array(N);
-  const bridge = new Uint8Array(N), gap = new Uint8Array(N);
+  const bridge = new Uint8Array(N), gap = new Uint8Array(N), bowl = new Array(N);
   let pi = 0;
   for (let i = 0; i < N; i++) {
     const s = i * DS;
@@ -411,10 +551,11 @@ function sampleTrack(pieces, length) {
     div[i] = p.div ? p.div(ls) : 0;
     flat[i] = p.flat ? p.flat(ls) : 0;
     if (p.bridge && ls >= p.bridge[0] && ls <= p.bridge[1]) bridge[i] = 1;
+    if (p.bowl && Math.abs(ls - p.bowl.s) <= p.bowl.R + 0.5) bowl[i] = { D: ls - p.bowl.s, R: p.bowl.R, H: p.bowl.h };
     if (p.gap) {
       if (ls >= p.gap[0] && ls < p.gap[1]) gap[i] = 1;
       // a sand kicker in front of the gap
-      if (ls >= p.gap[0] - 3 && ls < p.gap[0]) ramp[i] = 0.55 * (ls - (p.gap[0] - 3)) / 3;
+      if (!p.noRamp && ls >= p.gap[0] - 3 && ls < p.gap[0]) ramp[i] = 0.55 * (ls - (p.gap[0] - 3)) / 3;
     }
   }
   const ks = boxSmooth(kappa, 4), sl = boxSmooth(slope, 10);
@@ -431,7 +572,7 @@ function sampleTrack(pieces, length) {
     // up = forward x left
     let ux = fy * lz - fz * ly, uy = fz * lx - fx * lz, uz = fx * ly - fy * lx;
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
-    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], bridge: bridge[i], gap: gap[i] };
+    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], bridge: bridge[i], gap: gap[i], bowlD: bowl[i]?.D || 0, bowlR: bowl[i]?.R || 0, bowlH: bowl[i]?.H || 0 };
     yaw += k * DS;
     x += fx * DS; y += fy * DS; z += fz * DS;
   }
@@ -491,6 +632,7 @@ export function frameAt(track, s) {
     f: [L('fx'), L('fy'), L('fz')], l: [L('lx'), L('ly'), L('lz')], u: [L('ux'), L('uy'), L('uz')],
     slope: L('slope'), kappa: L('kappa'), hw: L('hw'), div: L('div'), bank: L('bank'), flat: L('flat'), ramp: L('ramp'),
     bridge: a.bridge, gap: a.gap && b.gap,
+    bowlD: L('bowlD'), bowlR: a.bowlR && b.bowlR ? a.bowlR : 0, bowlH: a.bowlH,
   };
 }
 

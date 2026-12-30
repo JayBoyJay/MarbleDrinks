@@ -27,7 +27,29 @@ If the phones can't connect:
 
 **Testing the online way locally:** open `http://<this computer's Wi-Fi address>:3000/?online` and the race screen uses peer-to-peer connections (with a game code), exactly like GitHub Pages, while still being served from your computer.
 
-## How a round works
+## Betting mode
+
+The default way to play, made for a party where people wander in and out. Switch between **🎲 Betting** and **🏁 Racing** at the top of the lobby.
+
+1. **Pick a marble.** 16 marbles are drawn for each race (more if more than 16 people are playing, up to 24). Each marble can have one backer. Don't pick and you sit that one out.
+2. **Design your own.** Name a marble and give it a skin, photo and hat. It goes in the hat with the house marbles and usually makes the draw. Anyone can back it.
+3. **Win coins.** During the race (or any time), pass quick mini-games on the **Games** tab for 10 🪙 each. Finishing pays too: 150 for 1st, 110 for 2nd, 85 for 3rd, and something for everyone.
+4. **Spend coins.** The **Shop** tab sells power-ups for your marble, from a 40 🪙 Shield to a 150 🪙 Earthquake. What you buy waits in the **SHOP** box. Vapes your marble rolls through go in the separate **VAPE** box. **Jump** hops your marble for 1 🪙.
+5. **Stay loyal.** Back the same marble in consecutive races and your coins grow faster: ×1, ×1.5, ×2, ×2.5, then ×3. A marble you backed last time always makes the next draw.
+6. **Drink for coins.** Take a sip (+25 🪙) or skull one (+120 🪙, once every 10 minutes). Somebody else has to approve it on their phone first. Any drink counts, water included.
+7. **The damage** works the same as racing mode, going by the backed marbles: best hands out a drink, second a sip, last drinks, second last sips.
+
+**Coming and going:** a small join code stays on the TV during races. Scan mid-race and tap **Give me a marble** to take over a free one (until the leader reaches half way). Races start by themselves on a timer, so nobody has to tap ready. Leave and come back later, and your coins and points are still there. Set **Next race** to *Wait* in the lobby if you'd rather start each one yourself, or press **P** to hold things.
+
+**Phone tabs:** Race (live map, picking, results), Games, Shop, Stats (leaderboard and marble form) and Chat (messages also show on the TV). The race buttons stay along the bottom on every tab.
+
+**Mini-games:** Stop the Marble, Quick Draw, Cup Shuffle, Copy Cat, Odd One Out, Vape Whack and Pump It Up.
+
+## Midnight on New Year's Eve
+
+From ten minutes out the TV shows a small countdown. For the last minute it takes over the screen, everything pauses, and phones count down too. At midnight: fireworks and a toast, then the race carries on. It goes by the clock on the computer running the TV. Press **Rehearse** next to *Midnight* in the lobby for a 12-second practice run.
+
+## How a round works (racing mode)
 
 1. **Lobby:** players join, pick a marble skin (24 to choose from, one per player) and tap **I'm ready**. The race starts automatically when everyone is ready. You can also press **Start race** on the big screen.
 2. **Countdown, then race:** the camera cuts between leader cam, the pack, trackside shots and the *fight for last place*. Phones show your live position and a **BOOST** button: 3 boosts per race, with a cooldown. You can turn boosts off in the lobby.
@@ -54,11 +76,13 @@ The phone shows a live preview of the marble before you confirm. The picture is 
 
 **TV camera: Per player** (the default) splits the screen into one view per phone player, each following that player's marble with a glowing arrow over it in their colour. Each view is labelled with the player's place and name, and the last-placed person gets a 🍺. Two players sit side by side, 3–4 get a 2×2, 9 get a 3×3 and 16 get a 4×4. Any spare spot in the grid follows the leader. With more than 4 players, the standings, timer and pause button move into a sidebar so they don't cover anyone's view. Up to 24 marbles race at once (for example 16 phones plus 8 CPU marbles); there's no hard limit on phones, but skins start repeating after 24 players.
 
+**Carousel** (the default in betting mode) gives the leaders the bottom three quarters of the screen. A strip of live cameras along the top, one per marble, rolls round like a carousel with each marble's place, name and backer.
+
 **All marbles** keeps every marble on screen instead. While the field is close together it's one view, and as it spreads out the screen splits into up to four panes, each following a group. **Broadcast** is the cinematic camera, cutting between leader cam, the pack, trackside and the fight for last.
 
 With lots of players, the laptop draws the race many times per frame. A decent graphics card handles 16 views fine; if it stutters, the game lowers its quality automatically, or switch to **All marbles**.
 
-Each phone also gets a **live track radar**: a top-down map of the track around your marble, with the way ahead pointing up. It shows walls, the split, slow and fast patches, pegs, moving sweepers, jumps, vapes you can grab, dropped sand bombs, and every rival by name. A tag shows what's next ("Next: The Split in 34 m"). The phone builds its own copy of the track from the race's seed, so only marble positions are sent over Wi-Fi, about ten times a second.
+Each phone also gets a **live track radar**: a top-down map of the track around your marble, with the way ahead pointing up. It shows walls, the split, slow and fast patches, moving sweepers and hazards, jumps, vapes you can grab, dropped sand bombs, and every rival by name. A tag shows what's next ("Next: The Split in 34 m"). The phone builds its own copy of the track from the race's seed, so only marble positions are sent over Wi-Fi, about ten times a second.
 
 ## Pausing and menus
 
@@ -108,7 +132,7 @@ Glowing vapes hover across the track every 60 m or so. Roll through one and it d
 | Power-up | What it does |
 |---|---|
 | 🚀 Turbo | Huge burst of speed |
-| 👻 Ghost | Pass through marbles and pegs for 3 seconds |
+| 👻 Ghost | Pass through marbles and hazards for 3 seconds |
 | 🧲 Magnet | Get dragged toward the marble ahead |
 | 🛡️ Shield | Blocks the next attack and ignores slow patches |
 | 💣 Sand Bomb | Dumps a slow patch on the track behind you |
@@ -141,14 +165,23 @@ Tracks are channels dug into a hillside, like the sand rally videos. The channel
 |---|---|
 | The Split | Track widens and splits around a divider. One lane is rough (humps or pegs), the other has a slow patch then a speed strip. |
 | Rickety Bridge | Narrow plank bridge over a ravine, with rope rails (the only part not dug into the ground). |
-| Peg Forest | Pachinko-style pegs that deflect marbles. |
 | Big Air | Speed strip into a ramp and a gap jump. |
 | Sweeper Alley | Hazard blocks sliding across the track. |
 | Speed Humps | Bumps that slow and bounce marbles. |
 | Trap | A slow surface patch (mud, sand, snowdrift or ash, depending on terrain). |
 | Chute / The Plunge | Steep fast sections. |
 | Rolling Waves | A run of dips and rises; marbles slow on every climb. |
-| Pinball Alley | Springy bumpers that kick marbles sideways. |
+| Mystery Pipes | Three pipes, shuffled every track: one shoots you ahead, one is slow, one spits you out behind. |
+| The Cannon | Load into the barrel and get fired across a big gap. |
+| The Stompers | Giant pistons. Get caught and you're squashed flat for a moment. |
+| Cup Pong | A ramp launches marbles over a rack of giant cups. Land in one and you're stuck, and whoever is on that marble takes a sip. |
+| The Whirlpool | Spins marbles round a bowl and drops them out in a shuffled order. |
+| The Drawbridge | Opens and shuts, so the pack bunches up behind it. |
+| Conveyor Belts | Side-by-side belts, one pushing on and one dragging back. |
+| Wrecking Balls | Swing across the track and smack marbles about. |
+| DJ Turntable | A giant record that whips marbles round and flings them off. |
+| Geyser Field | Jets blast up and launch whoever is on top. |
+| Fan Alley | Big fans blow marbles sideways. |
 | The Windmill | Big spinning bars across the channel; time it or get swatted. |
 | Portal Shortcut | One side of the channel has a portal (behind a slow patch) that pops marbles out 24 m further on. |
 | Bounce Pads | Trampolines that launch marbles over a row of stakes (huge on the Moon). |
@@ -165,11 +198,18 @@ Tracks are channels dug into a hillside, like the sand rally videos. The channel
 | 🌙 Moon Base | **Low gravity**: jumps and bounce pads send marbles floating. Craters, domed moon bases, Earth in the sky |
 | 🏰 Castle Siege | Castles with turrets and flags, a moat, the royal carpet |
 | 🍭 Candy Land | Lollipops, candy canes, gumdrops, donuts and a syrup swamp |
+| 🎆 New Year's Eve | A harbour at night with fireworks, city lights, balloons and champagne |
+| 🍕 House Party | Marble-sized on a giant table of bottles, cups, pizza and cards, with a mirror ball |
+| 🏖️ Beach Day | Palms, umbrellas, sandcastles and beach balls |
+| 🎰 Casino Royale | Felt, dice, chip stacks, cards, roulette wheels and neon |
+| 🎃 Haunted Graveyard | Fog, tombstones, glowing pumpkins, bare trees and drifting ghosts |
+| 🦖 Dino Jungle | Ferns, bones, nests, dinosaurs and a volcano |
+| 🦘 Outback | Red dirt, gum trees, hopping roos, windpumps and a tin pub |
 | 🌃 Neon City | Glowing grid ground, neon-lit channel edges, skyscrapers and a synthwave sun |
 
 **Fans:** crowds of marble fans line the banks at the start, the finish and the big features. Some wear party hats, and they jump about and go wild as the racers roll past.
 
-The lobby lets you pick a world (or 🎲 random), track length (short ≈ 45s, medium ≈ 60–80s, long ≈ 100s+) and the number of CPU marbles (0–8). The modules on each track are picked at random, and every track gets at least one of the wacky ones.
+The lobby lets you pick a world (or 🎲 random), track length (short ≈ 45s, medium ≈ 60–80s, long ≈ 100s+) and the number of CPU marbles (0–8). The modules on each track are picked at random, and every track gets several of the wacky ones. Open **Track parts** on the lobby's track card and tap any part to ban it.
 
 
 ## Performance
@@ -193,6 +233,11 @@ js/host/
   hats3d.js             3D hats
   camera.js             all-marbles split screen and broadcast camera
   commentator.js        the commentary booth
+  party.js              betting mode: the draw, coins, shop, drink approvals, chat
+  parts.js, maps.js     3D for the party track parts and worlds
+  sfx.js, midnight.js   sound effects (made in the browser) and the New Year takeover
+js/phone/              betting tabs and mini-games on the phone
+css/                   styles for the betting screens
   voices.js             Kitten TTS voices (through the local server)
 vendor/                 three.js r170
 server/server.js        optional local Wi-Fi server (also the voice/AI proxy)
@@ -204,7 +249,6 @@ start.bat               starts the local server on Windows
 ## Ideas for later
 
 - More modules: funnels, elevators, water sections, elimination races.
-- Sound effects for rolling and collisions.
 - Voice commands with a speech-to-text model such as Phonon-2: shout "boost!" or "use it!" at your phone.
 - Season mode with team marbles, like the Marble League.
 
