@@ -4,7 +4,7 @@ import { World } from './render.js';
 import { Director } from './camera.js';
 import { generateTrack, THEMES, THEME_KEYS, PARTS, sectionAt } from './track.js';
 import { RaceSim, BOOSTS_PER_RACE, BOOST_COOLDOWN, progress } from './sim.js';
-import { createParty, prize } from './party.js';
+import { createParty, COIN_WORTH, LUCKY, UNLUCKY } from './party.js';
 import { Sfx } from './sfx.js';
 import { Midnight } from './midnight.js';
 import { SKINS, SKIN_BY_ID, skinPreview, registerCustomSkin, isCustomSkin, customSkinId, skinName, hasCustomSkin, skinColor } from '../skins.js';
@@ -19,6 +19,7 @@ const $ = (id) => document.getElementById(id);
 const BOT_NAMES = ['Rollo', 'Clink', 'Pebbles', 'Sir Bounce', 'Glassy', 'Swirly', 'Mibs', 'Bonk', 'Taw', 'Shooter'];
 const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 const PICK_TIMEOUT = 40;
+const BRIBE_TIME = 12;            // the winner has to listen to offers this long before choosing
 const DRAFT_TIME = 35;            // seconds to pick a marble in betting mode
 const NEXT_RACE = { betting: 14, race: 20 }; // seconds of results before the next one starts by itself
 const AFTER_WIN_TIMEOUT = 25;
@@ -110,7 +111,7 @@ const betting = () => state.settings.mode === 'betting';
 function marbleOf(pid) { return (state.sim && state.phase !== 'lobby' && state.phase !== 'draft' && state.sim.marbles.find((m) => m.owner === pid)) || null; }
 function ensureTally(pid) { const p = state.players.get(pid); return (state.tally[pid] ||= { name: p?.name || '?', skin: p?.skin || 'ruby', pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0 }); }
 const saveTally = () => store.save('tally', state.tally);
-// betting mode: the draw, wallets, shop, drink approvals and chat
+// betting mode: the draw, wallets, shop, drink approvals and bribes
 const party = createParty({
   state, store, net, sendTo, sfx, marbleOf, ensureTally, saveTally,
   pushViews: () => pushViews(), pushView: (pid) => pushView(pid), feedLine: (t) => feedLine(t), nameOf: (id) => nameOf(id), connected: () => connectedHumans(),
@@ -145,7 +146,7 @@ function freeSkin() {
 
 function onPhone(pid, msg) {
   let p = state.players.get(pid);
-  if (party.onPhone(pid, msg, p)) { if (['claim', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); return; }
+  if (party.onPhone(pid, msg, p)) { if (['claim', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); if (msg.t === 'bribe' || msg.t === 'unbribe') { if (state.phase === 'results') renderResults(); } return; }
   const mb = marbleOf(pid);
   switch (msg.t) {
     case 'join': {
@@ -263,12 +264,12 @@ function viewFor(pid) {
     const idx = st.findIndex((m) => m.owner === pid);
     if (idx >= 0) {
       const m = st[idx];
-      v.race = { place: idx + 1, total: st.length, boosts: m.boosts, cd: Math.max(0, m.boostCd), maxBoosts: BOOSTS_PER_RACE, cooldown: BOOST_COOLDOWN, finished: m.finished, progress: Math.min(1, Math.max(0, progress(m)) / state.sim.track.finishS) };
+      v.race = { place: idx + 1, total: st.length, boosts: m.boosts, cd: Math.max(0, m.boostCd), maxBoosts: Math.max(BOOSTS_PER_RACE, m.boosts), cooldown: BOOST_COOLDOWN, finished: m.finished, progress: Math.min(1, Math.max(0, progress(m)) / state.sim.track.finishS) };
       v.race.pickupsOn = state.settings.pickups;
       v.race.power = m.power ? { key: m.power, ...POWERS[m.power] } : null;
       v.race.pickCount = m.pickCount || 0;
       v.race.replaced = m.lastReplaced ? { key: m.lastReplaced, ...POWERS[m.lastReplaced] } : null;
-      v.race.status = m.squashT > 0 ? '🥞 Squashed!' : m.hold?.type === 'cup' ? '🥤 Stuck in a cup!' : m.hold?.type === 'pipe' ? '❓ In a mystery pipe…' : m.hold?.type === 'whirl' ? '🌀 Going round the whirlpool' : m.hold?.type === 'spin' ? '💿 On the decks!' : m.waitT > 0 ? '🚧 Drawbridge is up' : m.frozenT > 0 ? '🧊 Frozen!' : m.scrambleT > 0 ? '🌀 Steering scrambled!' : m.ghostT > 0 ? '👻 Ghost mode' : m.magnetT > 0 ? '🧲 Magnet on' : m.shieldT > 0 ? '🛡️ Shielded' : '';
+      v.race.status = m.glueT > 0 ? '🍯 Stuck in glue!' : m.anchorT > 0 ? '⚓ Dragging an anchor' : m.slideT > 0 ? '🛢️ Sliding on oil!' : m.bubbleT > 0 ? '🫧 Floating' : m.slipT > 0 ? '💨 In the slipstream…' : m.mirrorT > 0 ? '🪞 Mirror shield up' : m.gripT > 0 ? '🧗 Super grip' : m.shrinkT > 0 ? '🐜 Tiny and nippy' : m.zapT > 0 ? '⚡ Zapped!' : m.starT > 0 ? '⭐ Star power!' : m.bigT > 0 ? '🗿 You are enormous' : m.rocketT > 0 ? '🎆 Flying!' : m.hold?.type === 'fall' ? '🕳️ Down the trapdoor!' : m.hold?.type === 'sling' ? '🪃 In the slingshot…' : m.spinT > 0 ? '🍌 Spinning out!' : m.squashT > 0 ? '🥞 Squashed!' : m.hold?.type === 'cup' ? '🥤 Stuck in a cup!' : m.hold?.type === 'pipe' ? '❓ In a mystery pipe…' : m.hold?.type === 'whirl' ? '🌀 Going round the whirlpool' : m.hold?.type === 'spin' ? '💿 On the decks!' : m.waitT > 0 ? '🚧 Drawbridge is up' : m.frozenT > 0 ? '🧊 Frozen!' : m.scrambleT > 0 ? '🌀 Steering scrambled!' : m.ghostT > 0 ? '👻 Ghost mode' : m.magnetT > 0 ? '🧲 Magnet on' : m.shieldT > 0 ? '🛡️ Shielded' : '';
     } else v.race = { spectator: true };
   }
   if (state.phase === 'results' && state.results) {
@@ -278,7 +279,8 @@ function viewFor(pid) {
       place: mine >= 0 ? mine + 1 : null, total: R.order.length,
       winner: R.order[0]?.name,
       bestHuman: R.humans[0]?.id === pid && R.order[0]?.id !== pid,
-      picks: R.picks.filter((k) => k.by === pid && !k.target).map((k) => ({ kind: k.kind, options: R.humans.filter((h) => h.id !== pid).map((h) => ({ pid: h.id, name: nameOf(h.id), skin: h.skin })) })),
+      openIn: Math.max(0, Math.ceil(R.openIn)),
+      picks: R.picks.filter((k) => k.by === pid && !k.target).map((k) => ({ kind: k.kind, offers: betting() ? party.offers(k.kind, pid) : {}, options: R.humans.filter((h) => h.id !== pid).map((h) => ({ pid: h.id, name: nameOf(h.id), skin: h.skin })) })),
       nextIn: R.done && state.settings.auto ? Math.max(0, Math.ceil(R.nextIn)) : null,
       paid: R.paid?.[pid] ?? null,
       waiting: R.picks.filter((k) => !k.target).map((k) => ({ kind: k.kind, by: nameOf(k.by) })),
@@ -290,7 +292,8 @@ function viewFor(pid) {
   return v;
 }
 function nameOf(id) { return state.players.get(id)?.name || state.tally[id]?.name || '?'; }
-function skinOf(id) { return state.players.get(id)?.skin || state.tally[id]?.skin || 'ruby'; }
+// on the results screen that's the marble they raced; anywhere else, their own
+function skinOf(id) { return state.results?.humans.find((h) => h.id === id)?.skin || state.players.get(id)?.skin || state.tally[id]?.skin || 'ruby'; }
 
 let viewQueued = false;
 function pushViews() {
@@ -502,7 +505,7 @@ function startCountdown() {
   $('pauseBtn').classList.remove('hidden');
   const ents = entrants();
   if (ents.length < 2) { state.phase = 'lobby'; return; }
-  state.sim = new RaceSim(state.track, ents, Math.random, { pickups: state.settings.pickups, tilt: state.settings.steer === 'tilt' });
+  state.sim = new RaceSim(state.track, ents, Math.random, { pickups: state.settings.pickups, tilt: state.settings.steer === 'tilt', shop: betting(), boosts: state.settings.boosts });
   world.setMarbles(ents);
   world.syncMarbles(state.sim.marbles, 0, true);
   state.phase = 'countdown';
@@ -557,7 +560,7 @@ function finishRace() {
     fixed.push({ kind: 'drink', id: humansOrder[N - 1].id, why: 'Last place' });
     if (N >= 3) fixed.push({ kind: 'sip', id: humansOrder[N - 2].id, why: 'Second last' });
   }
-  state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now(), nextIn: NEXT_RACE[state.settings.mode], paid: betting() ? party.settle(st) : null };
+  state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now(), openIn: betting() && N >= 3 ? BRIBE_TIME : 0, nextIn: NEXT_RACE[state.settings.mode], paid: betting() ? party.settle(st) : null };
   // points & podium tally (humans only)
   order.forEach((o, i) => {
     if (o.bot) return;
@@ -570,6 +573,7 @@ function finishRace() {
   if (N >= 2) state.tally[humansOrder[N - 1].id].lasts++;
   sfx.race(0, 0.5);
   for (const p of state.players.values()) p.ready = false;
+  if (betting()) party.raceOver();
   if (state.results.done) finalizeDamage();
   store.save('tally', state.tally);
   director.setMode('results');
@@ -580,11 +584,24 @@ function finishRace() {
   if (humansOrder.length >= 2) caster.line('lastHome', { a: nameOf(humansOrder[humansOrder.length - 1].id) }, 2.5, 8);
 }
 
+// settle one pick, and any bribes riding on it
+function setPick(k, target) {
+  k.target = target;
+  if (!betting()) return;
+  k.bribe = party.payBribes(k.kind, k.by, target);
+  if (k.bribe) caster.line('bribed', { who: nameOf(k.by) }, 2.4, 6);
+}
+// for somebody who didn't choose: the biggest bribe, or anyone
+function autoPick(k) {
+  const ids = state.results.humans.map((h) => h.id).filter((id) => id !== k.by);
+  setPick(k, (betting() && party.bestOffer(k.kind, k.by, ids)) || ids[Math.floor(Math.random() * ids.length)]);
+}
 function resolvePick(pid, target) {
   const R = state.results;
+  if (R.openIn > 0) return; // still taking offers
   const pick = R.picks.find((k) => k.by === pid && !k.target);
   if (!pick || !R.humans.some((h) => h.id === target) || target === pid) return;
-  pick.target = target;
+  setPick(pick, target);
   if (R.picks.every((k) => k.target)) finalizeDamage();
   renderResults();
   pushViews();
@@ -594,7 +611,7 @@ function finalizeDamage() {
   const R = state.results;
   const dmg = {};
   const add = (id, kind, why) => { const d = dmg[id] ||= { drinks: 0, sips: 0, why: [] }; d[kind === 'drink' ? 'drinks' : 'sips']++; d.why.push(why); };
-  for (const k of R.picks) if (k.target) add(k.target, k.kind, `${k.kind === 'drink' ? 'Drink' : 'Sip'} from ${nameOf(k.by)}`);
+  for (const k of R.picks) if (k.target) add(k.target, k.kind, `${k.kind === 'drink' ? 'Drink' : 'Sip'} from ${nameOf(k.by)}${k.bribe ? `, bribed by ${k.bribe.from.join(' and ')}` : ''}`);
   for (const f of R.fixed) add(f.id, f.kind, f.why);
   R.damage = dmg; R.done = true;
   const words = (d) => [d.drinks ? (d.drinks === 1 ? 'a drink' : `${d.drinks} drinks`) : '', d.sips ? (d.sips === 1 ? 'a sip' : `${d.sips} sips`) : ''].filter(Boolean).join(' and ');
@@ -624,6 +641,7 @@ function goLobby(autoStart) {
   $('pauseMenu').classList.add('hidden');
   state.phase = 'lobby';
   state.results = null; state.sim = null;
+  if (betting()) party.refund();
   caster.stop();
   world.clearMarbles();
   $('countdown').textContent = '';
@@ -666,7 +684,7 @@ function restartRace() {
 function leaveResults(raceAgain) {
   const R = state.results;
   if (R && !R.done) {
-    for (const k of R.picks) if (!k.target) { const opts = R.humans.filter((h) => h.id !== k.by); k.target = opts[Math.floor(Math.random() * opts.length)].id; }
+    for (const k of R.picks) if (!k.target) autoPick(k);
     finalizeDamage();
   }
   if (raceAgain) nextRace(); else goLobby(false);
@@ -707,13 +725,14 @@ function renderResults() {
     c.querySelector('img').src = skinPreview(skinOf(k.by), 64);
     c.querySelector('.who span').textContent = nameOf(k.by);
     const word = k.kind === 'drink' ? 'a drink 🍺' : 'a sip 🥃';
-    if (k.target) c.querySelector('.what').textContent = `gives ${word} to ${nameOf(k.target)}`;
+    if (k.target) c.querySelector('.what').textContent = `gives ${word} to ${nameOf(k.target)}` + (k.bribe ? `, and pockets ${k.bribe.coins} 🪙 from ${k.bribe.from.join(' and ')}` : '');
     else {
       const left = Math.max(0, Math.ceil(PICK_TIMEOUT - (performance.now() - R.startedAt) / 1000));
-      c.querySelector('.what').textContent = `is choosing who gets ${word} on their phone… (${left}s)`;
+      c.querySelector('.what').textContent = R.openIn > 0 ? `is taking bribes over who gets ${word}… (${Math.ceil(R.openIn)}s)` : `is choosing who gets ${word} on their phone… (${left}s)`;
+      const table = betting() ? party.offers(k.kind, k.by) : {};
       const opts = c.querySelector('.opts');
       for (const h of R.humans.filter((h) => h.id !== k.by)) {
-        const b = document.createElement('button'); b.textContent = nameOf(h.id);
+        const b = document.createElement('button'); b.textContent = nameOf(h.id) + (table[h.id] ? `  ${table[h.id].coins} 🪙` : ''); if (table[h.id]) b.classList.add('paid'); b.disabled = R.openIn > 0;
         b.onclick = () => resolvePick(k.by, h.id);
         opts.appendChild(b);
       }
@@ -763,6 +782,7 @@ function rateLimited(key, sec) {
 function handleEvents() {
   const sim = state.sim;
   const name = (id) => sim.marbles.find((m) => m.id === id)?.name || '?';
+  const ownerOf = (id) => sim.marbles.find((m) => m.id === id)?.owner || null;
   for (const e of sim.events.splice(0)) {
     const isHuman = (id) => { const m = sim.marbles.find((x) => x.id === id); return m && !m.bot; };
     if (e.type === 'lead') { caster.line(isHuman(e.id) && isHuman(e.prev) ? 'leadHuman' : 'lead', { a: name(e.id), b: name(e.prev) }, 2, 3); if (!rateLimited('lead', 2.5)) feedLine(`🔥 ${name(e.id)} takes the lead!`); }
@@ -780,11 +800,11 @@ function handleEvents() {
       if (m && !m.bot && !rateLimited('pick' + e.id, 2)) feedLine(`💨 ${name(e.id)} grabbed ${POWERS[e.power].icon} ${POWERS[e.power].name}${e.replaced ? ` (dropped ${POWERS[e.replaced].name})` : ''}`);
     }
     else if (e.type === 'power') {
-      const P = POWERS[e.power]; sfx.play({ earthquake: 'quake', freeze: 'freeze', sandbomb: 'boom', shield: 'shield', turbo: 'boost' }[e.power] || 'power');
+      const P = POWERS[e.power]; sfx.play({ freeze: 'freeze', sandbomb: 'boom', shield: 'shield', turbo: 'boost', rocket: 'firework', spring: 'boing', lightning: 'thunder', timestop: 'freeze', star: 'coin', giant: 'stomp', missile: 'firework', anchor: 'clang', mirror: 'shield', oil: 'splash', bubble: 'plop', slip: 'whoosh', wind: 'coin', grip: 'pop', shrink: 'slip', shock: 'boom', glue: 'plop', crown: 'fanfare', banana: 'pop', reel: 'whoosh' }[e.power] || 'power');
       const at = world.marblePos(e.id);
       if (at) world.puff(at, P.color, 14, 1);
       for (const t of e.targets) { const tp = world.marblePos(t); if (tp) world.puff(tp, P.color, 10, 0.9); }
-      if (e.power === 'earthquake') world.shake(1.2);
+      if (e.power === 'missile') { const o = ownerOf(e.targets[0]); if (o) sendTo(o, { t: 'note', text: '🧨 Missile locked on to you! Jump as it arrives.', kind: 'bad' }); }
       const who = e.targets.length === 1 ? ` on ${name(e.targets[0])}` : '';
       caster.power(e.power, { a: name(e.id), t: e.targets.length === 1 ? name(e.targets[0]) : 'everyone', miss: e.miss }, isHuman(e.id) ? 1.8 : 1.2);
       if (!rateLimited('pow' + e.id, 1)) feedLine(`${P.icon} ${name(e.id)} used ${P.name}${who}${e.miss ? ' … and missed!' : '!'}`);
@@ -808,6 +828,27 @@ function handleEvents() {
         feedLine(`🥤 ${nameOf(m.owner)} lands in a cup. Sip!`); caster.line('cup', { a: name(e.id) }, 2, 3.5);
       }
     }
+    else if (e.type === 'fall') { sfx.play('whoosh'); caster.line('fall', { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('fall', 5)) feedLine(`🕳️ ${name(e.id)} falls down a trapdoor!`); }
+    else if (e.type === 'popup') sfx.play('pop');
+    else if (e.type === 'domino') sfx.play('stomp');
+    else if (e.type === 'coin') { const o = ownerOf(e.id); if (o) { sfx.play('coin'); if (betting()) party.trackCoins(o, COIN_WORTH); } }
+    else if (e.type === 'lucky') {
+      const o = ownerOf(e.id); caster.line(e.good ? 'luckyGood' : 'luckyBad', { a: name(e.id) }, o ? 1.6 : 0.7, 3); sfx.play(e.good ? 'coin' : 'ooh');
+      if (o && betting()) { const n = party.trackCoins(o, e.good ? LUCKY : -UNLUCKY); sendTo(o, { t: 'note', text: e.good ? `🍀 Lucky gate! +${n} coins` : `💸 Wrong gate. ${n} coins`, kind: e.good ? 'good' : 'bad' }); feedLine(e.good ? `🍀 ${nameOf(o)} picks the lucky gate: +${n} 🪙` : `💸 ${nameOf(o)} picks the wrong gate`); }
+    }
+    else if (e.type === 'bolt') { if (sim.marbles.some((m) => Math.abs(m.s - e.s) < 40)) sfx.play('thunder'); }
+    else if (e.type === 'zap') { caster.line('zap', { a: name(e.id) }, isHuman(e.id) ? 1.6 : 0.8, 2.5); if (isHuman(e.id)) feedLine(`⚡ ${name(e.id)} is struck by lightning!`); }
+    else if (e.type === 'slip') { sfx.play('slip'); caster.line('slip', { a: name(e.id) }, isHuman(e.id) ? 1.4 : 0.7, 2.5); if (isHuman(e.id) && !rateLimited('slip' + e.id, 4)) feedLine(`🍌 ${name(e.id)} spins out!`); }
+    else if (e.type === 'boom') {
+      if (!e.miss) world.shake(0.35); sfx.play('boom'); world.puffAt(e.s, e.u, 0.8, e.miss ? '#c9c9c9' : '#ff8a2e', 26, 1.7);
+      if (e.id) { caster.line('missileHit', { a: name(e.id) }, 2, 3); feedLine(`🧨 Direct hit on ${name(e.id)}!`); }
+      else if (e.dodged) { caster.line('missileMiss', { a: name(e.dodged) }, 2, 3); feedLine(`🧨 ${name(e.dodged)} dodges the missile!`); }
+    }
+    else if (e.type === 'mirror') { sfx.play('shield'); caster.line('mirrored', { a: name(e.id), b: name(e.by) }, 2.1, 3.5); feedLine(`🪞 ${name(e.id)} bounces it back at ${name(e.by)}!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#e9f3ff', 14, 1.2); }
+    else if (e.type === 'slung') { sfx.play('boost'); }
+    else if (e.type === 'oiled') { sfx.play('slip'); if (isHuman(e.id)) { caster.line('oiled', { a: name(e.id) }, 1.4, 2.5); if (!rateLimited('oil' + e.id, 4)) feedLine(`🛢️ ${name(e.id)} hits the oil!`); } }
+    else if (e.type === 'splash') { sfx.play('splash'); const at = world.marblePos(e.id); if (at) world.puff(at, '#bfe9ff', 9, 1); caster.line('splash', { a: name(e.id) }, 0.7, 2.5); }
+    else if (e.type === 'sling') { sfx.play('whoosh'); caster.line('sling', { a: name(e.id) }, 0.8, 2.5); }
     else if (e.type === 'whirl') { sfx.play('drain'); caster.line('whirl', { a: name(e.id) }, 0.8, 3); }
     else if (e.type === 'drain') sfx.play('plop');
     else if (e.type === 'spin') sfx.play('scratch');
@@ -993,6 +1034,8 @@ function broadcastPositions() {
     t: 'pos', st: r2(sim.t),
     m: sim.marbles.map((m) => [r2(m.s), r2(m.u)]),
     pk: sim.pickups.map((p) => (sim.t >= p.back ? 1 : 0)).join(''),
+    ol: sim.slicks.map((q) => [r2(q.s), r2(q.u)]), ms: sim.missiles.map((q) => [r2(q.s), r2(q.u)]),
+    pl: sim.peels.filter((p) => p.once).map((p) => [r2(p.s), r2(p.u)]),
     tz: sim.tempZones.map((z) => [r2(z.s0), r2(z.s1)]),
   });
 }
@@ -1032,7 +1075,7 @@ function renderCarousel(dt) {
   layer.classList.toggle('hidden', !c); $('hud').classList.toggle('car', !!c);
   if (!c) { if (carEls.size) { carEls.clear(); layer.textContent = ''; } return; }
   carTextT -= dt; const text = carTextT <= 0; if (text) carTextT = 0.2;
-  if (carEls.size && !c.cells.some((x) => carEls.has(x.id))) { carEls.clear(); layer.textContent = ''; }
+  if (carEls.size) { const now = new Set(c.cells.map((x) => x.id)); for (const [id, el] of carEls) if (!now.has(id)) { el.remove(); carEls.delete(id); } }
   for (const x of c.cells) {
     let el = carEls.get(x.id);
     if (!el) { el = document.createElement('div'); el.className = 'ccell'; el.innerHTML = '<b></b><span></span><i></i>'; layer.appendChild(el); carEls.set(x.id, el); }
@@ -1105,16 +1148,18 @@ function frame(now) {
     sim?.update(dt, false);
     resT += dt;
     const R = state.results;
+    if (R.openIn > 0) { R.openIn -= dt; if (R.openIn <= 0) { renderResults(); pushViews(); } }
     if (resT > 1) {
       resT = 0;
       if (!R.done && (performance.now() - R.startedAt) / 1000 > PICK_TIMEOUT) {
-        for (const k of R.picks) if (!k.target) { const opts = R.humans.filter((h) => h.id !== k.by); k.target = opts[Math.floor(Math.random() * opts.length)].id; }
+        for (const k of R.picks) if (!k.target) autoPick(k);
         finalizeDamage(); pushViews();
       }
       // somebody owed a pick has wandered off: choose for them
-      if (!R.done && (performance.now() - R.startedAt) / 1000 > 6) {
+      if (!R.done && R.openIn <= 0 && (performance.now() - R.startedAt) / 1000 > 6) {
         const gone = R.picks.filter((k) => !k.target && !state.players.get(k.by)?.connected);
-        for (const k of gone) { const o = R.humans.filter((h) => h.id !== k.by); resolvePick(k.by, o[Math.floor(Math.random() * o.length)].id); }
+        for (const k of gone) autoPick(k);
+        if (gone.length && R.picks.every((k) => k.target)) finalizeDamage();
       }
       pushViews();
       renderResults();
@@ -1129,6 +1174,8 @@ function frame(now) {
   const inRace = racingNow;
   world.syncPickups(inRace ? sim.pickups : null, inRace ? sim.t : 0, now / 1000, realDt, state.settings.pickups);
   if (inRace) world.syncTempZones(sim.tempZones);
+  world.syncFx(inRace ? sim : null);
+  world.syncPeels(inRace ? sim.peels : state.track?.peels.map((p, i) => ({ ...p, id: 't' + i, back: 0 })), inRace ? sim.t : 0);
   director.style = state.settings.camera;
   // with lots of players the standings move into a sidebar beside the split screen
   const side = ['race', 'finishing'].includes(state.phase) ? director.sidebar : 0;

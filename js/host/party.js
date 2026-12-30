@@ -1,10 +1,11 @@
 // Betting mode, on the race screen. Sixteen marbles race; each player backs one
 // (one backer per marble), plays mini-games on their phone for coins, and spends
-// the coins on power-ups for the marble they backed. This file owns the draw,
-// the wallets, the shop, drink approvals and the chat. main.js runs the race.
+// the coins on power-ups for the marble they backed, or on bribes. This file owns
+// the draw, the wallets, the shop, drink approvals and bribes. main.js runs the race.
 import { SKINS, SKIN_BY_ID, isCustomSkin, hasCustomSkin, customSkinId, skinColor } from '../skins.js';
 import { HAT_IDS } from '../hats.js';
 import { POWERS, PRICES, GAME_PAY, LOYALTY, DRINKS } from '../powers.js';
+export const COIN_WORTH = 2, LUCKY = 25, UNLUCKY = 10;
 
 export const FIELD = 16;
 const PRIZES = [150, 110, 85, 65, 65, 50, 50, 50];
@@ -16,7 +17,6 @@ const pickName = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0
 export function createParty({ state, store, net, sendTo, pushViews, pushView, feedLine, sfx, connected, nameOf, ensureTally, saveTally, marbleOf, onClaim }) {
   const D = { wallets: {}, designs: {}, form: {}, ...store.load('party', {}) };
   const save = () => store.save('party', D);
-  const chat = [];
   const drinks = new Map(); // requests waiting for a witness
   let reqId = 1;
   let field = [], picks = new Map(); // marble id -> pid
@@ -25,6 +25,11 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
 
   function wallet(pid) { return (D.wallets[pid] ||= { coins: 50, earned: 0, streak: 0, last: null, item: null, games: 0, sipAt: 0, skullAt: 0 }); }
   function give(pid, n, times = 1) { const w = wallet(pid), c = Math.round(n * times); w.coins += c; w.earned += c; return c; }
+  // the TV was closed with offers on the table: everyone gets their coins back
+  for (const b of D.bribes || []) if (D.wallets[b.from]) D.wallets[b.from].coins += b.coins;
+  D.bribes = [];
+  // somebody was holding a power-up that has since been retired: refund it
+  for (const w of Object.values(D.wallets)) if (w.item && !PRICES[w.item]) { w.coins += { earthquake: 150, pickpocket: 50 }[w.item] || 100; w.item = null; }
   const boostFor = (streak) => LOYALTY[Math.max(0, Math.min(LOYALTY.length, streak) - 1)];
 
   // ---------------- marbles ----------------
@@ -45,6 +50,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     const house = shuffled(SKINS.map((_, i) => houseMarble(i)));
     for (const m of house) if (!skins.has(m.skin)) add(m);
     for (const m of house) add(m);
+    refund();
     field = shuffled([...out.values()]); picks = new Map();
   }
   const pickOf = (pid) => { for (const [id, p] of picks) if (p === pid) return id; return null; };
@@ -87,16 +93,6 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
 
   // ---------------- messages from phones ----------------
   function onPhone(pid, msg, p) {
-    if (msg.t === 'chat') {
-      const text = pickName(msg.text, 120), now = Date.now();
-      if (!p || !text || now - (p.chatAt || 0) < 700) return true;
-      p.chatAt = now;
-      const m = { name: p.name, skin: isCustomSkin(p.skin) ? null : p.skin, text, at: now, pid };
-      chat.push(m); if (chat.length > 60) chat.shift();
-      net.broadcast({ t: 'chat', m }); feedLine(`💬 ${p.name}: ${text}`); sfx.play('pop');
-      return true;
-    }
-    if (msg.t === 'chatlog') { sendTo(pid, { t: 'chatlog', list: chat }); return true; }
     if (msg.t === 'stats') { sendTo(pid, stats(pid)); return true; }
     if (!p) return false;
     const w = wallet(pid);
@@ -129,13 +125,65 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
         const m = marbleOf(pid);
         if (!w.item || !m || state.phase !== 'race' || state.paused || m.finished) return true;
         if (state.sim.fire(m.id, w.item)) { w.item = null; save(); }
+        else note(pid, `Can't use ${POWERS[w.item].name} right now. Try again in a second.`, 'bad');
         pushView(pid); return true;
       }
+      case 'bribe': offerBribe(pid, msg, p, w); pushViews(); return true;
+      case 'unbribe': { const i = D.bribes.findIndex((b) => b.id === msg.id && b.from === pid); if (i >= 0 && slotOpen(D.bribes[i].to)) { w.coins += D.bribes[i].coins; D.bribes.splice(i, 1); save(); } pushViews(); return true; }
       case 'drink': askDrink(pid, msg.kind, p, w); pushViews(); return true;
       case 'vouch': vouch(pid, msg.id, !!msg.ok); pushViews(); return true;
     }
     return false;
   }
+
+  // ---------------- bribes ----------------
+  // Offers sit in the middle until the pick is made. If the winner (or second
+  // place) picks your target they keep the coins; if not, you get them back.
+  const pickFor = (slot) => state.results?.picks.find((k) => k.kind === (slot === 'winner' ? 'drink' : 'sip'));
+  function slotOpen(slot) {
+    if (['countdown', 'race', 'finishing'].includes(state.phase)) return true;
+    const k = state.phase === 'results' && pickFor(slot); return !!k && !k.target;
+  }
+  // everyone who could end up drinking: whoever has a marble in this race
+  const racers = () => (state.phase === 'results' ? state.results?.humans.map((h) => h.id) || [] : state.sim && state.phase !== 'draft' ? state.sim.marbles.filter((m) => m.owner).map((m) => m.owner) : []);
+  function offerBribe(pid, msg, p, w) {
+    const slots = msg.to === 'both' ? ['winner', 'second'] : ['winner', 'second'].includes(msg.to) ? [msg.to] : [];
+    const each = Math.floor(Number(msg.coins)), target = String(msg.target);
+    const open = slots.filter((s) => slotOpen(s) && pickFor(s)?.by !== target && pickFor(s)?.by !== pid);
+    if (!open.length) { note(pid, 'Too late to bribe them.', 'bad'); return; }
+    if (!(each >= 1) || target === pid || !racers().includes(target)) { note(pid, 'Pick somebody who has a marble in this race.', 'bad'); return; }
+    if (w.coins < each * open.length) { note(pid, `That needs ${each * open.length} coins.`, 'bad'); return; }
+    for (const to of open) {
+      w.coins -= each;
+      const old = D.bribes.find((b) => b.from === pid && b.to === to && b.target === target);
+      if (old) old.coins += each; else D.bribes.push({ id: reqId++, from: pid, to, target, coins: each });
+    }
+    save(); sfx.play('cash');
+    feedLine(`💰 Somebody's offering ${each * open.length} 🪙 to make ${nameOf(target)} drink`);
+    note(pid, open.length < slots.length ? 'Offer made to the one who can still pick.' : 'Offer made. You get it back if they pick someone else.', 'good');
+  }
+  // what's on the table for one slot: target -> { coins, from }
+  function offers(slot, picker) {
+    const out = {};
+    for (const b of D.bribes) if (b.to === slot && b.from !== picker) { const o = (out[b.target] ||= { coins: 0, from: [] }); o.coins += b.coins; o.from.push(nameOf(b.from)); }
+    return out;
+  }
+  const slotOf = (kind) => (kind === 'drink' ? 'winner' : 'second');
+  function payBribes(kind, picker, target) {
+    const slot = slotOf(kind), won = { coins: 0, from: [] };
+    D.bribes = D.bribes.filter((b) => {
+      if (b.to !== slot) return true;
+      if (b.target === target && b.from !== picker) { won.coins += b.coins; won.from.push(nameOf(b.from)); } else { wallet(b.from).coins += b.coins; }
+      return false;
+    });
+    if (won.coins) { give(picker, won.coins); note(picker, `You pocketed a ${won.coins} coin bribe.`, 'good'); feedLine(`💰 ${nameOf(picker)} took ${won.coins} 🪙 from ${won.from.join(' and ')}`); sfx.play('cash'); }
+    save(); return won.coins ? won : null;
+  }
+  // nobody chose in time: the biggest bribe wins, otherwise null
+  function bestOffer(kind, picker, ids) { const o = offers(slotOf(kind), picker); return ids.filter((id) => o[id]).sort((a, b) => o[b].coins - o[a].coins)[0] || null; }
+  // offers that can't pay out go straight back (all of them when no race is on)
+  function refund(keep = () => false) { D.bribes = D.bribes.filter((b) => { if (keep(b)) return true; wallet(b.from).coins += b.coins; return false; }); save(); }
+  function raceOver() { refund((b) => { const k = pickFor(b.to); return k && k.by !== b.target && k.by !== b.from && racers().includes(b.target); }); }
 
   // ---------------- drinks for coins ----------------
   const waitFor = (w, kind) => Math.max(0, Math.ceil(DRINKS[kind].wait - (Date.now() - (w[kind + 'At'] || 0)) / 1000));
@@ -183,6 +231,12 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
       marble: m ? { name: m.name, skin: m.skin } : null,
       waits: { sip: waitFor(w, 'sip'), skull: waitFor(w, 'skull') },
       asking: [...drinks.values()].find((d) => d.pid === pid)?.kind || null,
+      bribe: {
+        open: slotOpen('winner') || slotOpen('second'), winner: slotOpen('winner'), second: slotOpen('second'),
+        names: state.phase === 'results' ? { winner: pickFor('winner') && nameOf(pickFor('winner').by), second: pickFor('second') && nameOf(pickFor('second').by) } : null,
+        racers: racers().filter((id) => id !== pid).map((id) => ({ pid: id, name: nameOf(id), skin: state.sim?.marbles.find((x) => x.owner === id)?.skin || 'ruby' })),
+        mine: D.bribes.filter((b) => b.from === pid).map((b) => ({ id: b.id, to: b.to, name: nameOf(b.target), coins: b.coins })),
+      },
       vouch: [...drinks.values()].filter((d) => d.pid !== pid).slice(0, 2).map((d) => ({ id: d.id, name: nameOf(d.pid), kind: d.kind })),
     };
     if (state.phase === 'draft') v.draft = { t: Math.max(0, Math.ceil(state.draftT)), mine: pickOf(pid), field: field.map((f) => ({ ...marbleCard(f), owner: picks.has(f.id) ? nameOf(picks.get(f.id)) : null })) };
@@ -208,12 +262,16 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     save(); return paid;
   }
 
+  // coins picked up, won or lost out on the track
+  function trackCoins(pid, n) { const w = wallet(pid); if (n > 0) return give(pid, n); const lost = Math.min(w.coins, -n); w.coins -= lost; return -lost; }
+
   return {
+    offers: (kind, picker) => offers(slotOf(kind), picker), payBribes, bestOffer, refund, raceOver, trackCoins,
     onPhone, view, draw, restyle, entrants, settle, wallet, pickOf, marbleCard, save,
     get field() { return field; }, get picks() { return picks; },
     everyonePicked: () => { const c = connected(); return c.length > 0 && c.every((p) => pickOf(p.pid)); },
     rich: () => Object.entries(D.wallets).filter(([id]) => state.players.has(id)).map(([id, w]) => ({ pid: id, name: nameOf(id), coins: w.coins, mult: boostFor(w.streak), streak: w.streak })).sort((a, b) => b.coins - a.coins),
-    forget(pid) { const id = pickOf(pid); if (id) picks.delete(id); for (const [k, d] of drinks) if (d.pid === pid) drinks.delete(k); },
+    forget(pid) { D.bribes = D.bribes.filter((b) => { if (b.target !== pid) return true; wallet(b.from).coins += b.coins; return false; }); const id = pickOf(pid); if (id) picks.delete(id); for (const [k, d] of drinks) if (d.pid === pid) drinks.delete(k); },
     reset() { D.wallets = {}; D.form = {}; save(); },
   };
 }

@@ -361,7 +361,7 @@ export function buildFans(track, terrain) {
   const spots = [];
   const zones = [[0.5, START_S + 6], [track.finishS - 12, track.finishS + 14]];
   for (const sec of track.sections) {
-    if (['jump', 'split', 'bridge', 'windmill', 'portal', 'tramps', 'plunge', 'pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'wreckers', 'turntable'].includes(sec.mod)) {
+    if (['jump', 'split', 'bridge', 'windmill', 'portal', 'tramps', 'plunge', 'pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'wreckers', 'turntable', 'tunnel', 'sling', 'seesaw', 'dominoes', 'lucky', 'disco', 'flume', 'doublejump', 'stairs', 'rink', 'logs'].includes(sec.mod)) {
       const mid = (sec.s0 + sec.s1) / 2;
       zones.push([mid - 7, mid + 7]);
     }

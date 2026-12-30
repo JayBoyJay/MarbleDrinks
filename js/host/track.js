@@ -133,9 +133,10 @@ const D2R = Math.PI / 180;
 export const WALL_H = 0.95;   // wall height at the edge of the running surface (u = hw)
 export const LIP_W = 1.5;     // width of the rounded lip outside the running surface
 export const LIP_H = 1.15;    // lip crest height
+export const TRI_AT = 0.36;   // where the ridges sit in a three-lane stretch, as a share of the half width
 
 export function surfH(sm, u) {
-  const a = Math.abs(u), hw = sm.hw, keep = 1 - (sm.flat || 0);
+  const a = Math.abs(u), hw = sm.hw, keep = (1 - (sm.flat || 0)) * (1 + (sm.deep || 0));
   const f = hw * 0.36;
   let h = 0;
   if (a > f) { const t = Math.min(1.15, (a - f) / (hw - f)); h = WALL_H * t * t * keep; }
@@ -143,6 +144,8 @@ export function surfH(sm, u) {
     const w = sm.div + 0.7;
     if (a < w) { const t = 1 - (a / w) * (a / w); h = Math.max(h, 1.2 * t * Math.min(1, sm.div / 0.5)); }
   }
+  // two low ridges make three lanes
+  if (sm.tri > 0.02) { const d = Math.abs(a - hw * TRI_AT); if (d < 0.62) { const k = d / 0.62; h = Math.max(h, 1.05 * (1 - k * k) * Math.min(1, sm.tri * 1.4)); } }
   // a round bowl sunk into the floor (the whirlpool)
   if (sm.bowlR) { const q = (sm.bowlD * sm.bowlD + u * u) / (sm.bowlR * sm.bowlR); if (q < 1) h -= sm.bowlH * (1 - q); }
   return h + (sm.ramp || 0);
@@ -157,7 +160,7 @@ export function surfSlope(sm, u) {
 export function renderH(sm, u) {
   const a = Math.abs(u), hw = sm.hw;
   if (a <= hw) return surfH(sm, u);
-  const keep = 1 - (sm.flat || 0);
+  const keep = (1 - (sm.flat || 0)) * (1 + (sm.deep || 0));
   const t = Math.min(1, (a - hw) / LIP_W);
   const rise = Math.sin(Math.min(1, t * 1.6) * Math.PI / 2); // round over the crest
   const fall = t > 0.62 ? (t - 0.62) / 0.38 : 0;
@@ -357,6 +360,110 @@ Object.assign(MODULES, {
   } },
 });
 
+// ---------- more party modules ----------
+Object.assign(MODULES, {
+  tunnel: { label: 'Fun House Tunnel', make(r) {
+    return { pieces: [{ len: 36, turn: 0, slope: 8 }], feats: { tunnels: [{ s0: 6, s1: 29, dir: r() < 0.5 ? 1 : -1, omega: 2.2 }], nopick: [{ s0: 4, s1: 31 }] } };
+  } },
+  sling: { label: 'The Slingshot', make(r) {
+    return { pieces: [{ len: 50, turn: 0, slope: 6.5 }], feats: { slings: [{ sIn: 10, sOut: 33, period: 2.6, phase: r() * 2.6 }], nopick: [{ s0: 4, s1: 42 }] } };
+  } },
+  trapdoors: { label: 'Trapdoors', make(r) {
+    const d = [];
+    [[11, 1.15], [16.5, -1.15], [22, 1.15], [27.5, -1.15]].forEach(([s, u]) => d.push({ s, u, w: 2.2, d: 2.6, period: 3.1 + r() * 0.6, phase: r() * 3, sBack: s - 9 }));
+    return { pieces: [{ len: 36, turn: 0, slope: 7.5 }], feats: { doors: d, nopick: [{ s0: 8, s1: 30 }] } };
+  } },
+  seesaw: { label: 'Seesaw Bridge', make() {
+    const flat = (s) => smooth01((s - 3) / 5) * (1 - smooth01((s - 28) / 5));
+    return { pieces: [{ len: 38, turn: 0, slope: 5.5, gap: [9, 25], noRamp: true, flat }], feats: { seesaws: [{ s: 17, gap0: 9, gap1: 25 }], nopick: [{ s0: 5, s1: 28 }] } };
+  } },
+  dominoes: { label: 'Domino Run', make(r, dir) {
+    const list = [];
+    for (let k = 0; k < 6; k++) list.push({ ds: k * 4, side: (k % 2 ? -1 : 1) * dir });
+    return { pieces: [{ len: 36, turn: 0, slope: 8 }], feats: { dominoes: [{ s: 7, list }], nopick: [{ s0: 4, s1: 30 }] } };
+  } },
+  coinrush: { label: 'Coin Rush', make(r, dir) {
+    // three winding lines of coins
+    const c = [], ph = r() * 6;
+    for (let k = 0; k < 13; k++) for (const o of [-1.5, 0, 1.5]) c.push({ ds: k * 2, u: o + 0.45 * Math.sin(k * 0.7 + ph) });
+    return { pieces: [{ len: 36, turn: r() * 20 * dir, slope: 6.5 }], feats: { coins: [{ s: 5, list: c }], nopick: [{ s0: 3, s1: 32 }] } };
+  } },
+  lucky: { label: 'Lucky Gates', make(r) {
+    const div = (s) => 0.55 * smooth01((s - 8) / 5) * (1 - smooth01((s - 24) / 5));
+    return { pieces: [{ len: 36, turn: 0, slope: 7, hw: widen(3.7, 3, 10, 23, 31), div }], feats: { luckies: [{ s: 18, good: r() < 0.5 ? 1 : -1 }], split: [{ s0: 8, s1: 28 }], nopick: [{ s0: 5, s1: 30 }] } };
+  } },
+  storm: { label: 'Lightning Storm', make(r, dir) {
+    return { pieces: [{ len: 40, turn: r() * 14 * dir, slope: 7.5 }], feats: { storms: [{ s0: 6, s1: 34, seed: Math.floor(r() * 1e6), beat: 1.05 }], nopick: [{ s0: 4, s1: 36 }] } };
+  } },
+  bananas: { label: 'Banana Peels', make(r, dir) {
+    const b = [];
+    for (let s = 6; s < 30; s += 2.7) b.push({ s: s + r(), u: (r() - 0.5) * 3.4 });
+    return { pieces: [{ len: 35, turn: r() * 20 * dir, slope: 8.5 }], feats: { peels: b } };
+  } },
+  disco: { label: 'Disco Floor', make(r) {
+    const flat = (s) => 0.92 * smooth01((s - 2) / 4) * (1 - smooth01((s - 31) / 4));
+    return { pieces: [{ len: 37, turn: 0, slope: 7, hw: widen(3.4, 1, 6, 30, 35), flat }], feats: { discos: [{ s0: 6, rows: 10, cols: 5, tile: 2.4, seed: Math.floor(r() * 1e6), beat: 0.95 }], nopick: [{ s0: 4, s1: 32 }] } };
+  } },
+  magnets: { label: 'Giant Magnet', make(r) {
+    return { pieces: [{ len: 36, turn: 0, slope: 8 }], feats: { magnets: [{ s0: 6, s1: 30, phase: r() * 6.28 }], nopick: [{ s0: 4, s1: 32 }] } };
+  } },
+
+  cave: { label: 'Glow Cave', make(r, dir) {
+    const rocks = [];
+    for (let s = 11, k = 0; s < 38; s += 3.6, k++) rocks.push({ s: s + r() * 0.8, u: (k % 3 === 0 ? 0 : k % 3 === 1 ? 1.35 : -1.35) + (r() - 0.5) * 0.5, r: 0.42 });
+    const dark = (s) => smooth01((s - 4) / 4) * (1 - smooth01((s - 40) / 4));
+    return { pieces: [{ len: 47, turn: (10 + r() * 22) * dir, slope: 9.5, hw: widen(3.1, 2, 8, 38, 45), dark }], feats: { caves: [{ s0: 6, s1: 41 }], rocks, nopick: [{ s0: 4, s1: 43 }] } };
+  } },
+  rink: { label: 'Ice Rink', make(r) {
+    const flat = (s) => 0.94 * smooth01((s - 2) / 5) * (1 - smooth01((s - 38) / 6));
+    return { pieces: [{ len: 47, turn: 0, slope: 5.5, hw: widen(5.8, 1, 9, 36, 45), flat }], feats: { rinks: [{ s0: 7, s1: 39, phase: r() * 6.28 }], nopick: [{ s0: 4, s1: 42 }] } };
+  } },
+  sway: { label: 'Swinging Bridge', make(r) {
+    const flat = (s) => smooth01((s - 3) / 5) * (1 - smooth01((s - 33) / 5));
+    const hw = (s) => BASE_HW + (1.85 - BASE_HW) * smooth01((s - 4) / 4) * (1 - smooth01((s - 32) / 4));
+    return { pieces: [{ len: 42, turn: 0, slope: 5, gap: [9, 31], noRamp: true, flat, hw }], feats: { sways: [{ s: 20, gap0: 9, gap1: 31, phase: r() * 6.28 }], nopick: [{ s0: 5, s1: 35 }] } };
+  } },
+  logs: { label: 'Rolling Logs', make(r) {
+    const flat = (s) => smooth01((s - 4) / 5) * (1 - smooth01((s - 30) / 5));
+    return { pieces: [{ len: 39, turn: 0, slope: 6, gap: [10, 28], noRamp: true, flat }], feats: { logs: [{ s: 10, gap0: 10, gap1: 28, n: 12, gapLen: 18, phase: r() * 6.28 }], nopick: [{ s0: 6, s1: 32 }] } };
+  } },
+
+  // ---------- plain track, more shapes ----------
+  halfpipe: { label: 'Half-Pipe', make(r, dir) {
+    const deep = (s) => 1.5 * smooth01((s - 3) / 7) * (1 - smooth01((s - 37) / 7));
+    return { pieces: [{ len: 13, turn: 24 * dir, slope: 9, hw: widen(4.2, 2, 9, 99, 100), deep }, { len: 18, turn: -48 * dir, slope: 9, hw: () => 4.2, deep: (s) => deep(s + 13) }, { len: 15, turn: 24 * dir, slope: 9, hw: (s) => BASE_HW + (4.2 - BASE_HW) * (1 - smooth01((s - 5) / 8)), deep: (s) => deep(s + 31) }] };
+  } },
+  triple: { label: 'Three Lanes', make(r) {
+    const W = 5.2, tri = (s) => smooth01((s - 7) / 5) * (1 - smooth01((s - 34) / 5));
+    // one lane is quick, one is bumpy, one starts slow; who gets which is shuffled
+    const lanes = [[2.05, 9], [-1.75, 1.75], [-9, -2.05]]; shuffle(lanes, r);
+    const [q, b, m] = lanes;
+    return { pieces: [{ len: 48, turn: 0, slope: 7, hw: widen(W, 1, 9, 36, 45), tri }], feats: {
+      zones: [{ s0: 15, s1: 21, type: 'fast', u0: q[0], u1: q[1] }, { s0: 13, s1: 19, type: 'slow', u0: m[0], u1: m[1] }, { s0: 23, s1: 31, type: 'fast', u0: m[0], u1: m[1] }],
+      bumps: [15, 20, 25, 30].map((s) => ({ s, u0: b[0], u1: b[1] })), nopick: [{ s0: 3, s1: 42 }] } };
+  } },
+  stairs: { label: 'The Staircase', make(r, dir) {
+    // treads that rise a little against the slope, then drop away
+    const n = 6, tread = 4.5, H = 0.62, at = 5;
+    const lift = (s) => { const x = s - at; if (x < 0 || x >= n * tread) return 0; return H * ((x % tread) / tread); };
+    return { pieces: [{ len: at + n * tread + 5, turn: r() * 10 * dir, slope: 12, lift }], feats: { steps: Array.from({ length: n }, (_, k) => ({ s: at + (k + 1) * tread, h: H })), nopick: [{ s0: 3, s1: at + n * tread + 2 }] } };
+  } },
+  flume: { label: 'Log Flume', make(r, dir) {
+    return { pieces: [{ len: 26, turn: r() * 16 * dir, slope: 14 }, { len: 20, turn: 0, slope: 3 }], feats: { flumes: [{ s0: 3, s1: 41, splash: 29 }], nopick: [{ s0: 3, s1: 41 }] } };
+  } },
+  squeeze: { label: 'The Squeeze', make(r, dir) {
+    const hw = (s) => BASE_HW + (0.95 - BASE_HW) * smooth01((s - 4) / 9) * (1 - smooth01((s - 24) / 6));
+    return { pieces: [{ len: 34, turn: r() * 8 * dir, slope: 9.5, hw }], feats: { nopick: [{ s0: 6, s1: 30 }] } };
+  } },
+  doublejump: { label: 'Double Jump', make() {
+    return { pieces: [{ len: 26, turn: 0, slope: 9, gap: [16, 19] }, { len: 24, turn: 0, slope: 9, gap: [8, 11.5] }], feats: { zones: [{ s0: 5, s1: 13, type: 'fast' }], jumps: [{ s: 16, gap0: 16, gap1: 19 }, { s: 34, gap0: 34, gap1: 37.5 }] } };
+  } },
+  velodrome: { label: 'Velodrome', make(r, dir) {
+    const R = 14, a = 185, L = R * a * D2R, deep = (s) => 0.9 * smooth01(s / 8) * (1 - smooth01((s - L + 8) / 8));
+    return { pieces: [{ len: 5, turn: 0, slope: 6 }, { len: L, turn: a * dir, slope: 6.5, hw: (s) => BASE_HW + 1.5 * smooth01(s / 8) * (1 - smooth01((s - L + 8) / 8)), deep }] };
+  } },
+});
+
 // ---------- moving parts ----------
 // Where each moving part is at race time t. The physics, the 3D view and the
 // phone radar all use these, so they always agree.
@@ -380,15 +487,33 @@ export function drawbridgeLift(d, t) {
 }
 export const wreckerAngle = (w, t) => w.amp * Math.sin(t * w.speed + w.phase);
 export function geyserJet(g, t) { const p = cyc(t + g.phase, g.period); return p < 0.9 ? Math.sin((Math.PI * p) / 0.9) : 0; }
+// slingshot: 0 = slack, 1 = stretched right back; it lets go at the end of each cycle
+export function slingPull(d, t) { const p = cyc(t + d.phase, d.period) / d.period; return p < 0.12 ? 0 : smooth01((p - 0.12) / 0.8); }
+export const slingFires = (d, t, dt) => cyc(t + d.phase, d.period) < dt;
+// trapdoors: 0 = shut, 1 = wide open
+export function doorOpen(d, t) { const p = cyc(t + d.phase, d.period) / d.period; if (p < 0.6) return 0; if (p < 0.66) return (p - 0.6) / 0.06; if (p < 0.92) return 1; return 1 - (p - 0.92) / 0.08; }
+export const doorWarn = (d, t) => { const p = cyc(t + d.phase, d.period) / d.period; return p > 0.42 && p < 0.6; };
+const hash = (a, b, c = 0) => { let n = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+// two bolts per beat: where, and how far through the beat (it strikes at 0.6)
+export function stormBolts(d, t) { const b = Math.floor(t / d.beat), k = t / d.beat - b; return [0, 1].map((i) => ({ s: d.s0 + hash(d.seed, b, i + 1) * (d.s1 - d.s0), u: (hash(d.seed, b, i + 7) - 0.5) * 3.8, k, b })); }
+// disco tiles: 1 = green (fast), -1 = red (slow), 0 = just pretty
+export function discoTile(d, row, col, t) { const v = hash(d.seed + row * 31, col, Math.floor(t / d.beat)); return v < 0.3 ? 1 : v < 0.58 ? -1 : 0; }
+// how far the swinging bridge is leaning, in radians
+export const swayRoll = (d, t) => 0.2 * Math.sin(t * 1.75 + d.phase) + 0.05 * Math.sin(t * 3.1 + d.phase * 2);
+// spin of one log in the river: + carries marbles forward, - holds them up
+export const logSpin = (d, k, t) => Math.sin(t * 0.9 + d.phase + k * 0.75) * 0.85 + 0.3;
+// which way the giant magnet is pulling, -1 to 1
+export const magnetPull = (d, t) => { const s = Math.sin(t * 1.25 + d.phase); return Math.sign(s) * Math.pow(Math.abs(s), 0.5); };
 export const fanGust = (f, t) => 0.45 + 0.55 * Math.pow(Math.sin(t * 0.9 + f.phase), 2);
 
 function smooth01(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
 
 // every track mixes a few classics, a few plain stretches and plenty of wacky ones
 const CLASSICS = ['split', 'bridge', 'jump'];
-const PLAIN = ['sandtrap', 'humps', 'gates', 'plunge', 'chute', 'waves'];
-const WACKY = ['pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'belts', 'wreckers', 'turntable', 'geysers', 'fans', 'windmill', 'portal', 'tramps'];
-const MIX = { short: [1, 3, 1], medium: [2, 4, 2], long: [3, 6, 2] }; // classics, wacky, plain
+const PLAIN = ['sandtrap', 'humps', 'gates', 'plunge', 'chute', 'waves', 'halfpipe', 'triple', 'stairs', 'flume', 'squeeze', 'doublejump', 'velodrome'];
+const WACKY = ['pipes', 'cannon', 'stompers', 'cups', 'whirl', 'drawbridge', 'belts', 'wreckers', 'turntable', 'geysers', 'fans', 'windmill', 'portal', 'tramps',
+  'tunnel', 'sling', 'trapdoors', 'seesaw', 'dominoes', 'coinrush', 'lucky', 'storm', 'bananas', 'disco', 'magnets', 'cave', 'rink', 'sway', 'logs'];
+const MIX = { short: [1, 3, 1], medium: [1, 5, 2], long: [2, 6, 3] }; // classics, wacky, plain
 // every part the lobby can switch off, with its name
 export const PARTS = [...WACKY, ...CLASSICS, ...PLAIN].map((id) => ({ id, label: { sandtrap: 'Slow Trap', chute: 'Speed Chute' }[id] || MODULES[id].label }));
 const BEND_MODULES = ['sweeper', 'hairpin', 'chicane', 'spiral', 'sweeper', 'slalom'];
@@ -430,7 +555,7 @@ function buildOnce(seed, themeKey, lengthKey, banned = []) {
   const st = { x: 0, z: 0, yaw: 0, s: 0 };
   const placed = [];   // coarse points of everything laid so far
   const pieces = [];
-  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], windmills: [], portals: [], tramps: [], pipes: [], cannons: [], stompers: [], cuppong: [], whirls: [], drawbridges: [], belts: [], wreckers: [], decks: [], geysers: [], fans: [], nopick: [] };
+  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], windmills: [], portals: [], tramps: [], pipes: [], cannons: [], stompers: [], cuppong: [], whirls: [], drawbridges: [], belts: [], wreckers: [], decks: [], geysers: [], fans: [], tunnels: [], slings: [], doors: [], seesaws: [], dominoes: [], coins: [], luckies: [], storms: [], peels: [], discos: [], magnets: [], steps: [], flumes: [], caves: [], rocks: [], rinks: [], sways: [], logs: [], nopick: [] };
   const sections = [];
 
   // lay a module only if it keeps clear of the track already laid
@@ -447,7 +572,7 @@ function buildOnce(seed, themeKey, lengthKey, banned = []) {
       for (const p of built.pieces) { p.s0 = st.s; pieces.push(p); traceTurtle(st, p, placed); }
       if (built.feats) for (const [k, l] of Object.entries(built.feats)) for (const f of l) {
         const g = { ...f };
-        for (const key of ['s', 's0', 's1', 'gap0', 'gap1', 'sIn', 'sOut', 'sBack', 'sc']) if (key in g) g[key] += s0;
+        for (const key of ['s', 's0', 's1', 'gap0', 'gap1', 'sIn', 'sOut', 'sBack', 'sc', 'splash']) if (key in g) g[key] += s0;
         featuresAll[k].push(g);
       }
       sections.push({ s0, s1: st.s, mod, label });
@@ -498,6 +623,7 @@ function buildOnce(seed, themeKey, lengthKey, banned = []) {
 function placePickups(samples, finishS, feats, r) {
   const out = [];
   const blocked = (s) =>
+    feats.peels.some((p) => Math.abs(p.s - s) < 1.5) ||
     feats.nopick.some((n) => s > n.s0 && s < n.s1) ||
     feats.jumps.some((j) => s > j.gap0 - 12 && s < j.gap1 + 4) ||
     feats.bridges.some((b) => s > b.s0 - 4 && s < b.s1 + 4) ||
@@ -538,7 +664,7 @@ function traceTurtle(st, p, out) {
 function sampleTrack(pieces, length) {
   const N = Math.floor(length / DS) + 1;
   const kappa = new Float32Array(N), slope = new Float32Array(N), hw = new Float32Array(N), div = new Float32Array(N);
-  const flat = new Float32Array(N), ramp = new Float32Array(N);
+  const flat = new Float32Array(N), ramp = new Float32Array(N), deep = new Float32Array(N), tri = new Float32Array(N), dark = new Float32Array(N);
   const bridge = new Uint8Array(N), gap = new Uint8Array(N), bowl = new Array(N);
   let pi = 0;
   for (let i = 0; i < N; i++) {
@@ -550,6 +676,10 @@ function sampleTrack(pieces, length) {
     hw[i] = p.hw ? p.hw(ls) : BASE_HW;
     div[i] = p.div ? p.div(ls) : 0;
     flat[i] = p.flat ? p.flat(ls) : 0;
+    deep[i] = p.deep ? p.deep(ls) : 0;
+    tri[i] = p.tri ? p.tri(ls) : 0;
+    dark[i] = p.dark ? p.dark(ls) : 0;
+    if (p.lift) ramp[i] = p.lift(ls);
     if (p.bridge && ls >= p.bridge[0] && ls <= p.bridge[1]) bridge[i] = 1;
     if (p.bowl && Math.abs(ls - p.bowl.s) <= p.bowl.R + 0.5) bowl[i] = { D: ls - p.bowl.s, R: p.bowl.R, H: p.bowl.h };
     if (p.gap) {
@@ -572,7 +702,7 @@ function sampleTrack(pieces, length) {
     // up = forward x left
     let ux = fy * lz - fz * ly, uy = fz * lx - fx * lz, uz = fx * ly - fy * lx;
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
-    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], bridge: bridge[i], gap: gap[i], bowlD: bowl[i]?.D || 0, bowlR: bowl[i]?.R || 0, bowlH: bowl[i]?.H || 0 };
+    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], deep: deep[i], tri: tri[i], dark: dark[i], bridge: bridge[i], gap: gap[i], bowlD: bowl[i]?.D || 0, bowlR: bowl[i]?.R || 0, bowlH: bowl[i]?.H || 0 };
     yaw += k * DS;
     x += fx * DS; y += fy * DS; z += fz * DS;
   }
@@ -630,7 +760,7 @@ export function frameAt(track, s) {
   return {
     x: L('x'), y: L('y'), z: L('z'),
     f: [L('fx'), L('fy'), L('fz')], l: [L('lx'), L('ly'), L('lz')], u: [L('ux'), L('uy'), L('uz')],
-    slope: L('slope'), kappa: L('kappa'), hw: L('hw'), div: L('div'), bank: L('bank'), flat: L('flat'), ramp: L('ramp'),
+    slope: L('slope'), kappa: L('kappa'), hw: L('hw'), div: L('div'), bank: L('bank'), flat: L('flat'), ramp: L('ramp'), deep: L('deep'), tri: L('tri'),
     bridge: a.bridge, gap: a.gap && b.gap,
     bowlD: L('bowlD'), bowlR: a.bowlR && b.bowlR ? a.bowlR : 0, bowlH: a.bowlH,
   };

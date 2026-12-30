@@ -84,6 +84,18 @@ const LINES = {
   fling: { s: 0, e: 0.75, v: ['The DJ flings {a} off the record!', '{a} gets dropped like a beat!'] },
   wreck: { s: 0, e: 0.85, v: ['{a} is smacked by the wrecking ball!', 'Wrecking ball! {a} goes flying!'] },
   geyser: { s: 0, e: 0.7, v: ['A geyser goes off right under {a}!', 'Up goes {a} on a jet of steam!'] },
+  fall: { s: 0, e: 0.85, v: ['Trapdoor! {a} drops through the floor!', '{a} vanishes! Straight down the trapdoor!'] },
+  luckyGood: { s: 0, e: 0.75, v: ['{a} picks the lucky gate!', 'Jackpot at the gates for {a}!'] },
+  luckyBad: { s: 1, e: 0.6, v: ['Wrong gate, {a}. That one bites.', "Oh, {a} chose poorly."] },
+  zap: { s: 0, e: 0.85, v: ['{a} is struck by lightning!', 'Zap! {a} lights up!'] },
+  slip: { s: 0, e: 0.75, v: ['{a} is on the banana skin!', 'Whoops! {a} spins out on a peel!'] },
+  splash: { s: 0, e: 0.6, v: ['Splash! {a} hits the water!', '{a} makes a splash!'] },
+  sling: { s: 0, e: 0.75, v: ['Twang! {a} is away!', 'The slingshot fires {a} down the track!'] },
+  missileHit: { s: 0, e: 0.95, v: ['Direct hit! {a} is blown back down the track!', 'Boom! That missile found {a}!'] },
+  missileMiss: { s: 0, e: 0.9, v: ['{a} jumps it! The missile sails underneath!', 'Oh, brilliant from {a}! Missile dodged!'] },
+  mirrored: { s: 0, e: 0.95, v: ['Off the mirror! {a} sends it straight back at {b}!', 'Return to sender! {b} gets a taste of it!'] },
+  oiled: { s: 0, e: 0.75, v: ['{a} hits the oil and loses it completely!', '{a} is all over the place on that oil!'] },
+  bribed: { s: 1, e: 0.75, v: ['Money has changed hands, Ray. {who} took the bribe.', "Well, well. {who} can be bought.", 'And they say cheats never prosper. {who} just did.'] },
   claimed: { s: 1, e: 0.6, v: ['{who} has just backed {a} mid-race! Bold.', 'New money in the room: {who} is on {a}.'] },
   comeback: { s: 1, e: 0.8, v: ['What a comeback from {a}! Up to {pos} now!', '{a} has come from nowhere! {pos} and climbing!'] },
 };
@@ -108,7 +120,26 @@ const POWER_LINES = {
   freeze: ['{a} freezes {t}! Ice cold!', 'Brr! {a} freezes the leader, {t}!'],
   swap: ['{a} swaps places with {t}! Daylight robbery!', 'Teleport! {a} and {t} swap places!'],
   scramble: ["{a} scrambles everyone's steering!", 'Steer scramble from {a}! Left is right, right is left!'],
-  earthquake: ['Earthquake from {a}! Everyone is bouncing!', '{a} shakes the whole track!'],
+  oil: ['{a} spills oil all over the track!', 'Slick move from {a}. Literally.'],
+  bubble: ['{a} floats up in a bubble!', 'Up, up and over goes {a}!'],
+  slip: ['{a} tucks into the slipstream!', '{a} is lining up a slingshot!'],
+  wind: ['{a} finds a second wind!'],
+  grip: ['{a} digs in with super grip!'],
+  shrink: ['{a} shrinks right down! Blink and you will miss it!'],
+  shock: ['Shockwave from {a}! Everybody out of the way!', '{a} clears some room with a shockwave!'],
+  glue: ['{a} glues {t} to the track!', '{t} is stuck fast! Nasty stuff from {a}!'],
+  anchor: ['{a} chains an anchor to {t}!', '{t} is dragging an anchor! Cheers, {a}!'],
+  mirror: ['{a} holds up a mirror. Attack at your peril.', 'Mirror shield on {a}. I would not touch that.'],
+  missile: ['{a} launches a homing missile at {t}!', 'Missile away from {a}! {t}, look behind you!'],
+  banana: ['{a} drops banana peels!', 'Peels on the track from {a}!'],
+  spring: ['Boing! {a} takes one giant leap!', '{a} springs right over the traffic!'],
+  giant: ['{a} is enormous! Get out of the way!', 'Good grief, look at the size of {a}!'],
+  star: ['{a} goes star power! Nothing can touch it!', 'Star power! {a} is on fire!'],
+  lightning: ['Lightning from {a}! Everyone ahead shrinks!', '{a} calls down the lightning!'],
+  rocket: ['{a} straps on a rocket! Over the top they go!', 'Lift off! {a} is flying!'],
+  reel: ['{a} reels them all back in!', "Gone fishing! {a} drags the pack backwards!"],
+  timestop: ['{a} stops time! Everybody freeze!', 'Time stands still for everyone but {a}!'],
+  crown: ['{a} snatches the crown off {t}!', 'Outrageous! {a} takes the lead straight from {t}!'],
 };
 
 export class Commentator {
@@ -147,9 +178,9 @@ export class Commentator {
   line(kind, vars = {}, prio = 1, ttl = 4) {
     const L = LINES[kind]; if (!L) return false;
     // some calls are rationed per marble, chatty ones across the whole race
-    const k = ['section', 'clash', 'jump', 'boost', 'filler', 'tramp', 'whirl', 'fling', 'wreck', 'geyser', 'cannon', 'pipeSlow'].includes(kind) ? kind : kind + (vars.a || '');
+    const k = ['section', 'clash', 'jump', 'boost', 'filler', 'tramp', 'whirl', 'fling', 'wreck', 'geyser', 'cannon', 'pipeSlow', 'fall', 'slip', 'splash', 'sling'].includes(kind) ? kind : kind + (vars.a || '');
     const last = this.recent.get(k) || 0, now = performance.now();
-    const gap = { lead: 3, leadHuman: 3, last: 7, escape: 6, jump: 8, boost: 5, clash: 8, section: 12, pickup: 6, holding: 20, toGo: 0, filler: 0, tramp: 8, portal: 3, whirl: 14, fling: 10, wreck: 9, geyser: 9, cannon: 8, pipeSlow: 8, pipeFast: 4, pipeBack: 3, squash: 4 }[kind] ?? 0;
+    const gap = { lead: 3, leadHuman: 3, last: 7, escape: 6, jump: 8, boost: 5, clash: 8, section: 12, pickup: 6, holding: 20, toGo: 0, filler: 0, tramp: 8, portal: 3, whirl: 14, fling: 10, wreck: 9, geyser: 9, cannon: 8, pipeSlow: 8, pipeFast: 4, pipeBack: 3, squash: 4, fall: 6, slip: 7, splash: 12, sling: 9, zap: 5, luckyGood: 5, luckyBad: 5 }[kind] ?? 0;
     if (now - last < gap * 1000) return false;
     this.recent.set(k, now);
     const v = pick(L.v);

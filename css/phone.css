@@ -21,7 +21,6 @@ body.bet .dock { bottom: calc(60px + env(safe-area-inset-bottom)); padding-botto
 #tabs button i { font-style: normal; font-size: 21px; line-height: 1.15; filter: grayscale(0.7) opacity(0.75); }
 #tabs button.on { background: rgba(255, 61, 127, 0.2); color: #fff; }
 #tabs button.on i { filter: none; }
-#tabs em { position: absolute; top: 1px; right: 18%; background: var(--hot); color: #fff; font-style: normal; font-size: 11px; min-width: 18px; padding: 1px 5px; border-radius: 99px; }
 
 /* the four race buttons: shop box, vape box, jump, boost */
 #strip { position: fixed; z-index: 12; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(10,6,24,0.95) 22%); display: flex; gap: 8px; }
@@ -90,18 +89,15 @@ body.bet.strip .dock { display: none; }
 .g-whack { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px; width: 92%; height: 88%; } .g-whack div { border-radius: 16px; background: rgba(0,0,0,0.4); box-shadow: inset 0 6px 14px rgba(0,0,0,0.5); display: grid; place-items: center; font-size: 42px; position: relative; } .g-whack .bomb { background: #4a1326; } .g-whack .vape { background: #22405f; }
 .g-whack .vape::before { content: ''; width: 27px; height: 52px; border-radius: 9px; background: linear-gradient(#ff5a92 62%, #ffb35c 62%); box-shadow: 0 -10px 0 -7px #222, 0 0 18px rgba(255,90,146,0.8); } .g-score { position: absolute; right: 12px; top: 6px; font-weight: 900; }
 .g-balloon { --k: 0; width: 170px; height: 200px; border-radius: 50% 50% 48% 48% / 45% 45% 55% 55%; background: radial-gradient(circle at 35% 28%, #fff, hsl(var(--h) 90% 62%) 24%, hsl(var(--h) 85% 42%)); transform: scale(calc(0.35 + var(--k) * 0.95)); transition: transform 0.08s; } .g-balloon.pop { transform: scale(2.3); opacity: 0; transition: 0.15s; }
-#gChips, #chQuick { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; } .gchip { padding: 8px 12px; font-size: 14px; border-radius: 99px; } .gchip.on { background: var(--hot); }
+.gchip { padding: 8px 12px; font-size: 14px; border-radius: 99px; } .gchip.on { background: var(--hot); }
 
-/* shop, stats, chat */
+/* shop, stats, bribes */
 .sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .buy { --c: #7b4dff; display: grid; grid-template-columns: auto 1fr; column-gap: 9px; text-align: left; padding: 12px; border: 2px solid var(--line); background: linear-gradient(150deg, color-mix(in srgb, var(--c) 32%, #1f1840), #1f1840 75%); align-content: start; }
 .buy i { font-style: normal; font-size: 29px; grid-row: 1 / 3; } .buy b { font-size: 16px; line-height: 1.15; } .buy em { font-style: normal; color: var(--gold); font-weight: 900; grid-column: 2; grid-row: 2; } .buy small { grid-column: 1 / 3; font-size: 12.5px; color: #c9c2e6; font-weight: 600; margin-top: 6px; }
 .buy:disabled { opacity: 0.45; } .buy.held { opacity: 1; border-color: var(--good); } .buy.drink { --c: #e0a020; }
 #stMe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; } #stMe b { display: block; font-size: 22px; font-weight: 900; } #stMe small { font-size: 11.5px; color: var(--dim); font-weight: 700; }
 .srow { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; font-weight: 700; } .srow:first-child { border-top: 0; } .srow img { width: 28px; height: 28px; } .srow b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; } .srow i { font-style: normal; color: var(--dim); width: 16px; } .srow span { white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; } .srow .gold { color: var(--gold); } .srow.you { background: rgba(255,61,127,0.14); margin: 0 -8px; padding: 8px; border-radius: 10px; }
-.chbox { display: flex; gap: 8px; } .chbox input { font-size: 17px; padding: 12px 14px; }
-.cmsg { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line); } .cmsg:first-child { border-top: 0; } .cmsg img { width: 30px; height: 30px; } .cmsg b { display: block; font-size: 13px; color: var(--dim); } .cmsg span { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; } .cmsg.me b { color: var(--hot); }
-
 /* midnight on the phone */
 #mnPhone { position: fixed; inset: 0; z-index: 60; background: #0a0720; display: grid; place-content: center; text-align: center; } #mnPhoneN { font-size: 44vw; font-weight: 900; font-style: italic; line-height: 0.95; color: var(--gold); font-variant-numeric: tabular-nums; } #mnPhone.boom #mnPhoneN { font-size: 34vw; } #mnPhoneT { font-size: 27px; font-weight: 900; }
 @media (prefers-reduced-motion: reduce) { .g-result, #purse .coins.bump, #strip .has { animation: none; } }
@@ -113,3 +109,9 @@ body.bet.strip .dock { display: none; }
   .card { padding: 12px 14px; } #gBox { height: 37vh; min-height: 190px; } .g-cups { transform: scale(0.92); }
   body.bet.strip main { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
 }
+
+.g-cv { position: absolute; inset: 0; width: 100%; height: 100%; }
+#gBox { border: 3px solid #d61d4e; background: radial-gradient(90% 80% at 50% 20%, #33225f, #150f30); }
+.opts .paid { background: linear-gradient(180deg, #ffd95e, #e0a820); color: #1d1405; } .opts button:disabled { opacity: 0.6; } .opts span small { display: block; font-size: 13px; font-weight: 800; }
+.seg2 button:disabled { opacity: 0.35; }
+#brRacers p { grid-column: 1 / 3; margin: 0; font-weight: 600; } #brGo:disabled { filter: grayscale(0.8); opacity: 0.6; }

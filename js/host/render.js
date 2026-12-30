@@ -1,11 +1,11 @@
 // three.js scene: track geometry, terrain, decorations, marbles and effects.
 import * as THREE from 'three';
 import { RoomEnvironment } from '../../vendor/RoomEnvironment.js';
-import { DS, MARBLE_R, START_S, worldPos, frameAt, surfH, surfSlope, renderH, LIP_W, LIP_H } from './track.js';
+import { DS, MARBLE_R, START_S, worldPos, frameAt, surfH, surfSlope, renderH, LIP_W, LIP_H, TRI_AT } from './track.js';
 import { gateAmp } from './sim.js';
 import { skinCanvas, skinMaterial, SKIN_BY_ID } from '../skins.js';
 import { buildFeatures, animateFeatures, buildSky, buildThemeDecor, buildFans } from './extras.js';
-import { buildParts, animateParts } from './parts.js';
+import { buildParts, animateParts, placePeel, placeSlick, makeMissile, makeAnchor } from './parts.js';
 import { buildMapDecor } from './maps.js';
 import { makeHat, animateHat } from './hats3d.js';
 
@@ -117,9 +117,10 @@ export class World {
           if (a <= sm.hw) {
             const t = Math.max(0, (a / sm.hw - 0.45) / 0.55);
             c = floorCol.clone().lerp(wallCol, t * t);
+            if (sm.tri > 0.05) { const e = Math.abs(a - sm.hw * TRI_AT); if (e < 0.6) c.lerp(ridgeCol, Math.min(1, sm.tri) * (1 - e / 0.6)); }
             if (sm.div > 0.05 && a < sm.div + 0.7) c.lerp(ridgeCol, Math.min(1, sm.div) * (1 - a / (sm.div + 0.7)));
           } else c = wallCol.clone().lerp(lipCol, Math.min(1, (a - sm.hw) / LIP_W));
-          const j = 0.94 + jitter() * 0.1; c.multiplyScalar(j);
+          const j = 0.94 + jitter() * 0.1; c.multiplyScalar(j * (1 - 0.72 * (sm.dark || 0)));
           cols.push(c); uvs.push([u / 2.5, sm.s / 2.5]);
         }
         b.ring(pts, cols, uvs);
@@ -310,6 +311,36 @@ export class World {
     }
   }
 
+  // banana peels: on the track from the start, or dropped by players mid-race
+  syncPeels(peels, simT) {
+    this.peelMeshes ||= new Map(); const live = new Set();
+    for (const p of peels || []) {
+      live.add(p.id); let m = this.peelMeshes.get(p.id);
+      if (!m || m.userData.track !== this.track) { if (m) this.scene.remove(m); m = placePeel(this.track, p); m.userData.track = this.track; this.scene.add(m); this.peelMeshes.set(p.id, m); }
+      m.visible = p.back <= simT;
+    }
+    for (const [id, m] of this.peelMeshes) if (!live.has(id)) { this.scene.remove(m); this.peelMeshes.delete(id); }
+  }
+
+  // oil, missiles and anchors
+  syncFx(sim) {
+    this.fxMeshes ||= new Map(); const live = new Set(), M = this.fxMeshes;
+    const show = (key, make) => { live.add(key); if (!M.has(key)) { const m = make(); this.scene.add(m); M.set(key, m); } return M.get(key); };
+    if (sim) {
+      for (const q of sim.slicks) show('oil' + q.id, () => placeSlick(this.track, q));
+      for (const q of sim.missiles) {
+        const m = show('ms' + q.id, makeMissile), F = frameMatrix(this.track, Math.max(1, Math.min(this.track.length - 1, q.s)), q.u, surfH(frameAt(this.track, q.s), q.u) + 1.1);
+        m.position.setFromMatrixPosition(F); m.quaternion.setFromRotationMatrix(F); m.rotateZ(performance.now() / 120); if (Math.random() < 0.7) this.smoke.puff(m.position.clone(), '#ffd9b0', 1, 0.6);
+      }
+      for (const x of sim.marbles) if (x.anchorT > 0) {
+        const m = show('an' + x.id, () => { const g = makeAnchor(); g.userData.chain = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshStandardMaterial({ color: 0x5a6478, metalness: 0.9, roughness: 0.3 })); this.scene.add(g.userData.chain); return g; });
+        const s = Math.max(0.5, x.s - 1.7), a = this.marbles.get(x.id)?.mesh.position, F = frameMatrix(this.track, s, x.u, surfH(frameAt(this.track, s), x.u) + 0.18); m.position.setFromMatrixPosition(F); m.quaternion.setFromRotationMatrix(F);
+        if (a) { const c = m.userData.chain, d = a.clone().sub(m.position), L = d.length(); c.position.copy(m.position).addScaledVector(d, 0.5); c.scale.set(1, L, 1); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(L || 1)); }
+      }
+    }
+    for (const [key, m] of M) if (!live.has(key)) { this.scene.remove(m); if (m.userData.chain) this.scene.remove(m.userData.chain); M.delete(key); }
+  }
+
   clearMarbles() {
     for (const m of this.marbles.values()) if (m.bubble) { this.scene.remove(m.bubble); m.bubble.geometry.dispose(); m.bubble.material.dispose(); }
     for (const m of this.marbles.values()) if (m.hat) { this.scene.remove(m.hat); m.hat.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
@@ -350,7 +381,8 @@ export class World {
       // sit the marble on the curved channel surface (offset along its normal)
       const fr = frameAt(tr, sm.s);
       const k = surfSlope(fr, sm.u), inv = 1 / Math.sqrt(1 + k * k);
-      worldPos(tr, sm.s, sm.u - MARBLE_R * k * inv, surfH(fr, sm.u) + MARBLE_R * inv + sm.h, this.tmp);
+      const sz = sm.size || 1, MR = MARBLE_R * sz;
+      worldPos(tr, sm.s, sm.u - MR * k * inv, surfH(fr, sm.u) + MR * inv + sm.h + (sm.yo || 0), this.tmp);
       const pos = new THREE.Vector3(this.tmp.x, this.tmp.y, this.tmp.z);
       if (vis.last) {
         const d = pos.clone().sub(vis.last);
@@ -359,7 +391,7 @@ export class World {
           const f = frameAt(tr, sm.s);
           const up = new THREE.Vector3(...f.u);
           const axis = new THREE.Vector3().crossVectors(up, d).normalize();
-          vis.q.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, dist / MARBLE_R));
+          vis.q.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, dist / MR));
         }
       }
       vis.last = pos;
@@ -371,12 +403,13 @@ export class World {
         vis.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...fr.u));
         vis.mesh.scale.set(1.7 - 0.7 * flat, flat, 1.7 - 0.7 * flat);
         vis.mesh.position.addScaledVector(new THREE.Vector3(...fr.u), -MARBLE_R * (1 - flat)); vis.flat = true;
-      } else if (vis.flat) { vis.mesh.scale.setScalar(1); vis.flat = false; }
+      } else { vis.mesh.scale.setScalar(sz); vis.flat = false; }
+      if (sm.spinT > 0) vis.q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...fr.u), dt * 26)); // spinning out on a peel
       vis.mesh.visible = !sm.hidden;
-      vis.label.position.set(pos.x, pos.y + (vis.hat ? 1.45 : 1.05), pos.z);
+      vis.label.position.set(pos.x, pos.y + (vis.hat ? 1.45 : 1.05) + (sz - 1) * 0.6, pos.z);
       if (vis.hat) {
         // hats float just above the marble and face the way it's going; they never roll
-        vis.hat.position.set(pos.x, pos.y + MARBLE_R + 0.07 + Math.sin(performance.now() / 260 + pos.x) * 0.03, pos.z);
+        vis.hat.position.set(pos.x, pos.y + MR + 0.07 + Math.sin(performance.now() / 260 + pos.x) * 0.03, pos.z);
         const fr2 = frameAt(tr, sm.s);
         vis.hat.rotation.set(0, Math.atan2(fr2.f[0], fr2.f[2]), 0);
         vis.hat.visible = sm.hidden ? false : sm.ghostT > 0 ? Math.floor(performance.now() / 120) % 2 === 0 : true;
@@ -388,20 +421,30 @@ export class World {
       const boosting = sm.boostT > 0;
       vis.mesh.material.emissive.setHex(boosting ? 0xff8a00 : 0x000000);
       vis.mesh.material.emissiveIntensity = boosting ? 0.6 : 0;
-      if (boosting) for (let k = 0; k < 3; k++) this.sparks.emit(pos, sm);
+      if (boosting || sm.rocketT > 0) for (let k = 0; k < (sm.rocketT > 0 ? 9 : 3); k++) this.sparks.emit(pos, sm);
+      if (sm.rocketT > 0 && Math.random() < 0.5) this.smoke.puff(pos, '#ffd9b0', 1, 0.7);
       // power-up effects
       const mat = vis.mesh.material;
       const ghost = sm.ghostT > 0;
       mat.transparent = ghost; mat.opacity = ghost ? 0.35 : 1; mat.depthWrite = !ghost;
-      if (sm.frozenT > 0) { mat.emissive.setHex(0x7fd8ff); mat.emissiveIntensity = 0.9; }
+      if (sm.starT > 0) { mat.emissive.setHSL((performance.now() / 700) % 1, 1, 0.5); mat.emissiveIntensity = 0.75; for (let q = 0; q < 2; q++) this.sparks.emit(pos, sm); }
+      else if (sm.zapT > 0) { mat.emissive.setHex(0xffe95c); mat.emissiveIntensity = Math.random() < 0.5 ? 1.2 : 0.2; }
+      else if (sm.frozenT > 0) { mat.emissive.setHex(0x7fd8ff); mat.emissiveIntensity = 0.9; }
       else if (sm.magnetT > 0) { mat.emissive.setHex(0xff3355); mat.emissiveIntensity = 0.35 + 0.25 * Math.sin(performance.now() / 90); }
       else if (sm.scrambleT > 0) { mat.emissive.setHex(0x5cff9d); mat.emissiveIntensity = 0.4; }
-      if (sm.shieldT > 0) {
+      // shield, mirror, floating bubble or a blob of glue: one shell, four looks
+      const shell = sm.glueT > 0 ? 'glue' : sm.bubbleT > 0 ? 'bubble' : sm.mirrorT > 0 ? 'mirror' : sm.shieldT > 0 ? 'shield' : null;
+      if (shell) {
         if (!vis.bubble) {
           vis.bubble = new THREE.Mesh(new THREE.SphereGeometry(MARBLE_R * 1.55, 24, 16), new THREE.MeshPhysicalMaterial({ color: 0x3de1ff, transparent: true, opacity: 0.25, roughness: 0.1, emissive: 0x3de1ff, emissiveIntensity: 0.35, depthWrite: false }));
           this.scene.add(vis.bubble);
         }
-        vis.bubble.visible = true; vis.bubble.position.copy(pos);
+        if (vis.shell !== shell) {
+          vis.shell = shell; const L = { shield: [0x3de1ff, 0.25, 0.35, 0, 1], mirror: [0xf2f7ff, 0.5, 0.12, 1, 1.05], bubble: [0xffa8e6, 0.32, 0.3, 0.1, 1.55], glue: [0xe0a92b, 0.82, 0.2, 0, 1] }[shell], bm = vis.bubble.material;
+          bm.color.setHex(L[0]); bm.emissive.setHex(L[0]); bm.opacity = L[1]; bm.emissiveIntensity = L[2]; bm.metalness = L[3]; vis.shellSize = L[4];
+        }
+        vis.bubble.visible = !sm.hidden; vis.bubble.position.copy(pos); const wob = shell === 'bubble' ? 1 + 0.05 * Math.sin(performance.now() / 130) : 1;
+        vis.bubble.scale.set(vis.shellSize * sz * wob, vis.shellSize * sz * (shell === 'glue' ? 0.62 : 2 - wob), vis.shellSize * sz * wob);
       } else if (vis.bubble) vis.bubble.visible = false;
       if (sm.frozenT > 0 && Math.random() < 0.2) this.smoke.puff(pos, '#dff6ff', 1, 0.4);
     }
@@ -658,11 +701,11 @@ function buildTerrain(track, T) {
       h = Math.min(ravine, hill + noise) * (1 - t) + (hill + noise) * t;
     } else if (a < foot && !endCap) {
       e = 0;
-      h = a < n.hw ? n.y + n.ly * du - 1.4 - (n.bowlR ? 2 : 0) : n.y + n.ly * du + renderH(n, a) - 0.3;
+      h = a < n.hw ? n.y + n.ly * du - 1.4 - (n.bowlR ? 2 : 0) : n.y + n.ly * du + renderH(n, a) - 0.3 - 0.35 * (n.flat || 0);
     } else {
       e = endCap ? Math.max(0, Math.abs(df) - 0.4) : a - foot;
       const edgeU = endCap ? 0 : Math.sign(du) * foot;
-      const berm = n.y + n.ly * edgeU + LIP_H - 0.25 + (endCap ? 0.4 : 0);
+      const berm = n.y + n.ly * edgeU + LIP_H * (1 + (n.deep || 0)) * (1 - 0.8 * (n.flat || 0)) - 0.25 - 0.3 * (n.flat || 0) + (endCap ? 0.4 : 0);
       const t = smooth01(e / 9);
       h = berm * (1 - t) + (hill + noise) * t;
     }

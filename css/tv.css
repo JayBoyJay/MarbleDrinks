@@ -80,3 +80,10 @@
 /* captions sit under the results panels instead of over the buttons */
 body.res .subtitle { bottom: 12px; font-size: 18px; padding: 7px 16px; }
 body.res #results .panel { max-height: calc(100vh - 88px); }
+
+/* names with money on them */
+.ccard .opts button.paid { background: var(--gold); color: #1d1405; }
+.ccard .opts button:disabled { opacity: 0.75; cursor: default; }
+
+/* 720p TVs: keep the results and their buttons on one screen */
+@media (max-height: 800px) { #results .panel { padding: 16px 18px; } #results h3 { margin-bottom: 8px; } .cons { gap: 8px; } .ccard { padding: 8px 14px; } .ccard .who { font-size: 17px; } .ccard .who img { width: 28px; height: 28px; } .ccard .opts { margin-top: 6px; } .dmg { padding: 7px 10px; } .dmg img { width: 30px; height: 30px; } .dmg b { font-size: 15px; } .dmg span { font-size: 17px; } }

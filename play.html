@@ -201,13 +201,13 @@
       <div id="gHelp"></div>
       <div class="gtime"><div id="gBar"></div></div>
       <div id="gBox"></div>
-      <div id="gChips"></div>
     </div>
   </section>
 
   <!-- betting: shop -->
   <section id="s-shop" class="hidden">
-    <div class="card"><div class="label">Power-ups</div><div class="dim" id="shHold" style="font-weight:600; font-size:14px; margin-bottom:12px"></div><div class="sgrid" id="shGrid"></div></div>
+    <div class="card"><div class="label">Only in the shop</div><div class="dim" id="shHold" style="font-weight:600; font-size:14px; margin-bottom:12px"></div><div class="sgrid" id="shBest"></div></div>
+    <div class="card"><div class="label">Also in vapes on the track</div><div class="sgrid" id="shGrid"></div></div>
     <div class="card"><div class="label">Drink for coins</div><div class="sgrid" id="shDrinks"></div><div class="dim" style="font-weight:600; font-size:13px; margin-top:10px">Any drink counts, water included.</div></div>
   </section>
 
@@ -218,10 +218,16 @@
     <div class="card hidden" id="stFormCard"><div class="label">Marble form, latest race first</div><div id="stForm"></div></div>
   </section>
 
-  <!-- betting: chat -->
-  <section id="s-chat" class="hidden">
-    <div class="card"><div class="chbox"><input id="chIn" maxlength="120" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="primary" id="chSend">Send</button></div><div id="chQuick"></div><div class="dim" style="font-weight:600; font-size:13px; margin-top:10px">Messages show on the TV too.</div></div>
-    <div class="card"><div id="chLog"></div></div>
+  <!-- betting: bribes -->
+  <section id="s-bribe" class="hidden">
+    <div class="card center hidden" id="brShut"><div style="font-size:44px">💰</div><div style="font-weight:800; font-size:19px">Bribes open when the race starts</div><div class="dim" style="font-weight:600; margin-top:6px">The winner and second place choose who drinks. Slip them some coins to help them decide.</div></div>
+    <div id="brOpen">
+      <div class="card"><div class="label">Who are you bribing?</div><div class="seg2" id="brTo"><button data-v="winner">🥇 Winner</button><button data-v="second">🥈 Second</button><button data-v="both">Both</button></div><div class="dim" id="brWho" style="font-weight:600; font-size:14px; margin-top:9px"></div></div>
+      <div class="card"><div class="label">Who should drink?</div><div class="mgrid" id="brRacers"></div></div>
+      <div class="card"><div class="label">How much?</div><div class="seg2" id="brAmt"><button data-v="10">10</button><button data-v="25">25</button><button data-v="50">50</button><button data-v="100">100</button><button data-v="all">All</button></div>
+        <button class="primary" id="brGo" style="width:100%; margin-top:12px; font-size:18px"></button><div class="dim" style="font-weight:600; font-size:13px; margin-top:9px">They only get paid if they pick your person. Otherwise your coins come back.</div></div>
+    </div>
+    <div class="card hidden" id="brMineCard"><div class="label">Your offers</div><div id="brMine"></div></div>
   </section>
 
   <!-- countdown -->
@@ -307,7 +313,7 @@ import { HATS } from './js/hats.js';
 import { POWERS } from './js/powers.js';
 import { PhoneNet, detectLocalServer } from './js/net.js';
 import { createPartyPhone } from './js/phone/party.js';
-import { stomperLift, drawbridgeLift, wreckerAngle, geyserJet } from './js/host/track.js';
+import { stomperLift, drawbridgeLift, wreckerAngle, geyserJet, doorOpen, doorWarn, stormBolts, discoTile, magnetPull, TRI_AT, swayRoll, logSpin } from './js/host/track.js';
 
 const $ = (id) => document.getElementById(id);
 // arriving from the plain link via "switch to secure link": keep the same player
@@ -345,7 +351,7 @@ function onMsg(m) {
   else pp.onMsg(m);
 }
 
-const sections = ['s-join', 's-lobby', 's-draft', 's-count', 's-race', 's-results', 's-games', 's-shop', 's-stats', 's-chat'];
+const sections = ['s-join', 's-lobby', 's-draft', 's-count', 's-race', 's-results', 's-games', 's-shop', 's-stats', 's-bribe'];
 function showSection(id) { for (const s of sections) $(s).classList.toggle('hidden', s !== id); }
 function dock(text, cls, onclick) {
   const b = $('dockBtn');
@@ -353,7 +359,7 @@ function dock(text, cls, onclick) {
   b.textContent = text || ''; b.className = cls || ''; b.onclick = onclick;
 }
 
-// betting mode: tabs, mini-games, shop, stats and chat
+// betting mode: tabs, mini-games, shop, stats and bribes
 const pp = createPartyPhone({ send, buzz, showSection, dock, rerender: () => { if (view) render(); } });
 $('leaveBtn').onclick = () => { if (confirm('Leave the game? Your coins and points are kept if you come back.')) { send({ t: 'leave' }); lastPhase = null; } };
 $('dipBtn').onclick = () => { send({ t: 'dip' }); buzz([30, 30, 60]); };
@@ -536,9 +542,10 @@ function renderResults(changed) {
   showSection('s-results');
   const R = view.results; if (!R) return;
   // the dock's countdown ticks every second; everything else only redraws when it changes, so taps never get lost
+  const oi = $('pickArea').querySelector('.openin'); if (oi && R.openIn > 0) oi.textContent = `Taking bribes for ${R.openIn}s. Hold out for a good one.`;
   if (R.done) dock(R.nextIn != null ? (view.you.ready ? `READY ✓  Next race in ${R.nextIn}s` : `I'M READY  (next race in ${R.nextIn}s)`) : view.you.ready ? 'READY ✓ — waiting for others' : 'READY FOR NEXT RACE', view.you.ready ? 'ready-on' : 'primary', () => send({ t: 'ready', v: !view.you.ready }));
   else dock(null);
-  const sig = JSON.stringify([R, view.you.out]).replace(/"nextIn":\d+/, '');
+  const sig = JSON.stringify([R, view.you.out]).replace(/"nextIn":\d+/, '').replace(/"openIn":(\d+)/, (_, n) => (n > 0 ? 'open' : ''));
   if (sig === resSig) return; resSig = sig;
   if (changed) buzz([60, 40, 60]);
   $('resPlace').textContent = R.place ? ordinal(R.place) + ' of ' + R.total : '—';
@@ -551,11 +558,13 @@ function renderResults(changed) {
     c.querySelector('.label').textContent = R.bestHuman && pick.kind === 'drink' ? 'Best human finish — your reward' : 'Your reward';
     c.querySelector('.verdict').textContent = pick.kind === 'drink' ? 'Who takes a DRINK? 🍺' : 'Who takes a SIP? 🥃';
     const opts = c.querySelector('.opts');
+    if (view.mode === 'betting') { const s = document.createElement('div'); s.className = 'center dim openin'; s.style.cssText = 'font-weight:700; margin-bottom:10px'; s.textContent = R.openIn > 0 ? `Taking bribes for ${R.openIn}s. Hold out for a good one.` : Object.keys(pick.offers).length ? 'Pick somebody with coins on them and the coins are yours.' : 'No bribes this time. Follow your heart.'; opts.before(s); }
     for (const o of pick.options) {
-      const b = document.createElement('button');
-      b.innerHTML = '<img alt=""><span></span>';
+      const b = document.createElement('button'), offer = pick.offers?.[o.pid];
+      b.innerHTML = '<img alt=""><span></span>'; b.disabled = R.openIn > 0; if (offer) b.className = 'paid';
       b.querySelector('img').src = pp.pic(o.skin, 64);
       b.querySelector('span').textContent = o.name;
+      if (offer) { const m = document.createElement('small'); m.textContent = `+${offer.coins} 🪙 from ${offer.from.join(', ')}`; b.querySelector('span').append(m); }
       b.onclick = () => { send({ t: 'pick', target: o.pid }); buzz(50); };
       opts.appendChild(b);
     }
@@ -564,6 +573,7 @@ function renderResults(changed) {
   if (!R.picks.length && !R.done && R.waiting.length) {
     const c = document.createElement('div'); c.className = 'card center dim';
     c.textContent = R.waiting.map((w) => `${w.by} is choosing who gets a ${w.kind}…`).join(' ');
+    if (view.mode === 'betting') { const b = document.createElement('button'); b.className = 'primary'; b.style.cssText = 'display:block; width:100%; margin-top:12px; font-size:19px'; b.textContent = '💰 Bribe them'; b.onclick = () => pp.go('bribe'); c.append(b); }
     pa.appendChild(c);
   }
   const md = $('myDamage'), ad = $('allDamage');
@@ -928,6 +938,28 @@ function drawRadar() {
   for (const w of tr.wreckers) if (near(w.s)) disc(w.s, w.L * Math.sin(wreckerAngle(w, radar.simT)), w.r, '#16171d');
   for (const v of tr.geysers) if (near(v.s)) { const k = geyserJet(v, radar.simT); ring(v.s, v.u, 0.6, '#fff', 2); if (k > 0.1) disc(v.s, v.u, 0.5 + 0.5 * k, 'rgba(210,240,255,0.9)'); }
   for (const f2 of tr.fans) if (near(f2.s)) { const hw = at(f2.s).hw; for (let k = 0; k < 3; k++) { const q = (radar.simT * 1.1 + k / 3) % 1, u = f2.side * hw * (1 - 2 * q); const [x1, y1] = pt(f2.s - 1.5 + k * 1.5, u), [x2, y2] = pt(f2.s - 1.5 + k * 1.5, u - f2.side * 1.2); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); } disc(f2.s, f2.side * (hw + 0.8), 0.7, '#3de1ff'); }
+  for (const d of tr.tunnels) if (near(d.s0, d.s1)) for (let s = Math.ceil(Math.max(d.s0, s0) / 2) * 2; s < Math.min(d.s1, s1); s += 2) { const hw = at(s).hw + 0.7, o = Math.sin(radar.simT * 1.7 * d.dir + s) * 0.8; const [x1, y1] = pt(s, hw), [x2, y2] = pt(s + o, -hw); ctx.strokeStyle = ['#ff3d7f', '#ffd23f', '#3de1ff'][(s / 2) % 3]; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+  for (const d of tr.slings) if (near(d.sIn)) { const hw = at(d.sIn).hw; const [a, b] = pt(d.sIn, hw), [c, e] = pt(d.sIn - 2, 0), [g, h] = pt(d.sIn, -hw); ctx.strokeStyle = '#e0263c'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.lineTo(g, h); ctx.stroke(); }
+  const patch = (s, u, w, d, c) => zone(s - d / 2, s + d / 2, u - w / 2, u + w / 2, c);
+  for (const d of tr.doors) if (near(d.s)) patch(d.s, d.u, d.w, d.d, doorOpen(d, radar.simT) > 0.3 ? '#05060d' : doorWarn(d, radar.simT) ? '#ff2b2b' : '#e0a92b');
+  for (const d of tr.seesaws) if (near(d.gap0, d.gap1)) { zone(d.gap0, d.gap1, -99, 99, '#a06d3d'); label(d.s, 0, 'SEESAW', 12); }
+  for (const d of tr.dominoes) for (const x of d.list) if (near(d.s + x.ds)) { const hw = at(d.s + x.ds).hw; const [a, b] = pt(d.s + x.ds - 0.7, x.side * (hw + 0.5)), [c, e] = pt(d.s + x.ds + 0.7, x.side * (hw + 0.5)); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.stroke(); }
+  for (const d of tr.coins) if (near(d.s, d.s + 26)) for (const c of d.list) if (near(d.s + c.ds)) disc(d.s + c.ds, c.u, 0.3, '#ffc928');
+  for (const d of tr.luckies) if (near(d.s)) { const hw = at(d.s).hw; for (const s of [-1, 1]) { ring(d.s, (s * hw) / 2, hw / 2.3, '#b06bff', 4); label(d.s, (s * hw) / 2, '?', 18); } }
+  for (const d of tr.storms) if (near(d.s0, d.s1)) for (const b of stormBolts(d, radar.simT)) if (near(b.s)) b.k < 0.6 ? ring(b.s, b.u, 1.9 - 1.1 * (b.k / 0.6), '#ffe14d', 3) : b.k < 0.75 && disc(b.s, b.u, 1.3, '#fff');
+  for (const d of tr.discos) for (let r = 0; r < d.rows; r++) { const s = d.s0 + (r + 0.5) * d.tile; if (near(s)) for (let c = 0; c < d.cols; c++) { const v = discoTile(d, r, c, radar.simT); patch(s, -3.1 + (c + 0.5) * 1.24, 1.15, d.tile * 0.92, v > 0 ? '#2bff7a' : v < 0 ? '#ff2b3d' : 'rgba(123,77,255,0.55)'); } }
+  for (const d of tr.magnets) if (near(d.s0, d.s1)) { const k = magnetPull(d, radar.simT); for (const s of [d.s0 + 5, d.s1 - 5]) for (const side of [-1, 1]) if (near(s)) disc(s, side * (at(s).hw + 1), 0.9, k * side > 0.2 ? '#ff2b4a' : '#7a2a36'); }
+  for (const d of tr.flumes) if (near(d.s0, d.s1)) zone(d.s0, d.s1, -99, 99, 'rgba(42,167,232,0.65)');
+  for (const st of tr.steps) if (near(st.s)) { const hw = at(st.s).hw; const [a, b] = pt(st.s, hw), [c, e] = pt(st.s, -hw); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.stroke(); }
+  for (let s = s0; s <= s1; s += 1) { const a = at(s); if (a.tri > 0.3) for (const g of [1, -1]) disc(s, g * a.hw * TRI_AT, 0.28, hex(T.accent)); }
+  for (const d of tr.caves) if (near(d.s0, d.s1)) zone(d.s0, d.s1, -99, 99, 'rgba(12,14,40,0.62)');
+  for (const p of tr.rocks) if (near(p.s)) disc(p.s, p.u, p.r + 0.1, '#7f86c9');
+  for (const d of tr.rinks) if (near(d.s0, d.s1)) { zone(d.s0, d.s1, -99, 99, '#d9f1ff'); const c = (d.s0 + d.s1) / 2; if (near(c)) { ring(c, 0, 1.6, '#d61d3e', 3); label(c - 5, 0, 'ICE', 14); } }
+  for (const d of tr.sways) if (near(d.gap0, d.gap1)) { zone(d.gap0, d.gap1, -99, 99, '#a06d3d'); const q = swayRoll(d, radar.simT); label(d.s, 0, q > 0.05 ? '→' : q < -0.05 ? '←' : '·', 24); }
+  for (const d of tr.logs) if (near(d.gap0, d.gap1)) { zone(d.gap0, d.gap1, -99, 99, '#2a7fc0'); for (let k = 0; k < d.n; k++) { const s = d.gap0 + ((k + 0.5) * d.gapLen) / d.n; if (near(s)) zone(s - 0.55, s + 0.55, -99, 99, logSpin(d, k, radar.simT) > 0 ? '#5aa85a' : '#b0523f'); } }
+  for (const [s, u] of P?.ol || []) if (near(s)) disc(s, u, 1.7, '#0b0b14');
+  for (const [s, u] of P?.ms || []) if (near(s)) { disc(s, u, 0.6, '#ff2b2b'); ring(s, u, 1.1, '#ffb02e', 3); }
+  ctx.font = '15px system-ui'; ctx.textAlign = 'center'; for (const [s, u] of [...tr.peels.map((p) => [p.s, p.u]), ...(P?.pl || [])]) if (near(s)) { const [x, y] = pt(s, u); ctx.fillText('🍌', x, y + 5); }
   // vapes
   if (f.pickupsOn) tr.pickups.forEach((p, i) => {
     if (p.s < s0 || p.s > s1 || (P && P.pk[i] === '0')) return;

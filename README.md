@@ -33,17 +33,18 @@ The default way to play, made for a party where people wander in and out. Switch
 
 1. **Pick a marble.** 16 marbles are drawn for each race (more if more than 16 people are playing, up to 24). Each marble can have one backer. Don't pick and you sit that one out.
 2. **Design your own.** Name a marble and give it a skin, photo and hat. It goes in the hat with the house marbles and usually makes the draw. Anyone can back it.
-3. **Win coins.** During the race (or any time), pass quick mini-games on the **Games** tab for 10 🪙 each. Finishing pays too: 150 for 1st, 110 for 2nd, 85 for 3rd, and something for everyone.
-4. **Spend coins.** The **Shop** tab sells power-ups for your marble, from a 40 🪙 Shield to a 150 🪙 Earthquake. What you buy waits in the **SHOP** box. Vapes your marble rolls through go in the separate **VAPE** box. **Jump** hops your marble for 1 🪙.
+3. **Win coins.** During the race (or any time), pass quick mini-games on the **Games** tab for 10 🪙 each. They come up at random, and if you walk out on one it's waiting when you come back. Finishing pays too: 150 for 1st, 110 for 2nd, 85 for 3rd, and something for everyone.
+4. **Spend coins.** The **Shop** tab sells power-ups for your marble, from a 30 🪙 Super Spring to a 240 🪙 Crown Snatch. The strongest ones are only sold here. What you buy waits in the **SHOP** box. Vapes your marble rolls through go in the separate **VAPE** box. **Jump** hops your marble for 1 🪙.
 5. **Stay loyal.** Back the same marble in consecutive races and your coins grow faster: ×1, ×1.5, ×2, ×2.5, then ×3. A marble you backed last time always makes the next draw.
 6. **Drink for coins.** Take a sip (+25 🪙) or skull one (+120 🪙, once every 10 minutes). Somebody else has to approve it on their phone first. Any drink counts, water included.
-7. **The damage** works the same as racing mode, going by the backed marbles: best hands out a drink, second a sip, last drinks, second last sips.
+7. **Bribe the winner.** From the start of the race until they choose, offer coins to the winner, second place or both to make somebody drink. They hear offers for 12 seconds before they can pick, and see the money next to each name. If they pick your person they keep your coins. If not, you get them back. If a winner doesn't choose in time, the biggest bribe decides.
+8. **The damage** works the same as racing mode, going by the backed marbles: best hands out a drink, second a sip, last drinks, second last sips.
 
 **Coming and going:** a small join code stays on the TV during races. Scan mid-race and tap **Give me a marble** to take over a free one (until the leader reaches half way). Races start by themselves on a timer, so nobody has to tap ready. Leave and come back later, and your coins and points are still there. Set **Next race** to *Wait* in the lobby if you'd rather start each one yourself, or press **P** to hold things.
 
-**Phone tabs:** Race (live map, picking, results), Games, Shop, Stats (leaderboard and marble form) and Chat (messages also show on the TV). The race buttons stay along the bottom on every tab.
+**Phone tabs:** Race (live map, picking, results), Games, Shop, Bribe and Stats (leaderboard and marble form). The race buttons stay along the bottom on every tab.
 
-**Mini-games:** Stop the Marble, Quick Draw, Cup Shuffle, Copy Cat, Odd One Out, Vape Whack and Pump It Up.
+**Mini-games:** Laughing Clowns, High Striker, Duck Shoot, Ring Toss, Tin Can Alley, Balloon Darts, Claw Machine, Hoop Shot, Spin the Wheel, Fairy Floss, Stop the Marble, Quick Draw, Cup Shuffle, Copy Cat, Odd One Out, Vape Whack and Pump It Up.
 
 ## Midnight on New Year's Eve
 
@@ -140,7 +141,31 @@ Glowing vapes hover across the track every 60 m or so. Roll through one and it d
 | 🧊 Freeze | Freezes the race leader for 2 seconds |
 | 🔄 Swap | Trade places with a random marble ahead |
 | 🌀 Steer Scramble | Flips everyone else's tilt steering for 5 seconds (tilt mode only) |
-| 🌋 Earthquake | Shakes up every other marble |
+| 🍌 Banana Drop | Drops three slippery peels behind you |
+| 🦘 Super Spring | One enormous leap forward |
+| 🛢️ Oil Slick | Spills oil behind you. Marbles that hit it slide all over the place |
+| 🫧 Bubble | Float over the hazards for 4 seconds |
+| 💨 Slipstream | Tuck in behind the marble ahead, then slingshot past |
+| 🔋 Second Wind | One extra boost |
+| 🧗 Super Grip | Slow patches, ice, wind and magnets do nothing for 6 seconds |
+| 🐜 Shrink | Tiny and nippy for 6 seconds, so you slip through gaps |
+| 💥 Shockwave | Blasts every marble near you out of the way |
+| 🍯 Glue Blob | The marble in front of you gets stuck fast |
+
+**Only in the shop** (betting mode), because they're too strong for a lucky vape: Freeze and Swap from the list above, plus these. Racing mode has no shop, so Freeze, Swap, Anchor and Homing Missile can turn up in vapes there.
+
+| Shop power-up | What it does |
+|---|---|
+| ⚓ Anchor | Chains an anchor to the marble ahead, so they crawl for 5 seconds |
+| 🪞 Mirror Shield | The next attack on you hits whoever sent it instead |
+| 🧨 Homing Missile | Hunts down the leader and blasts them backwards. Their phone warns them, and a well-timed jump dodges it |
+| 🗿 Giant | Huge and heavy for 8 seconds: shoves everyone, ignores hazards |
+| ⭐ Star Power | Faster and untouchable for 7 seconds |
+| ⚡ Lightning | Stuns and shrinks everyone ahead |
+| ⏱️ Time Stop | Everyone else freezes for nearly 3 seconds |
+| 🎣 Reel Them In | Drags everyone just ahead back to you |
+| 🎆 Rocket Ride | Flies 50 metres over the top of everything |
+| 👑 Crown Snatch | Swaps places with the leader (not on the home straight) |
 
 The draw depends on race position: marbles near the back are more likely to get Swap, Freeze and Turbo, and leaders get more Shields and Sand Bombs. CPU marbles grab and use power-ups too. Turn power-ups off in the lobby for a pure race.
 
@@ -182,6 +207,28 @@ Tracks are channels dug into a hillside, like the sand rally videos. The channel
 | DJ Turntable | A giant record that whips marbles round and flings them off. |
 | Geyser Field | Jets blast up and launch whoever is on top. |
 | Fan Alley | Big fans blow marbles sideways. |
+| Fun House Tunnel | A spinning barrel that carries marbles up its walls and drops them. |
+| The Slingshot | A giant rubber band stretches back and flings whoever is in it. |
+| Trapdoors | Panels flash, then flip open. Fall in and you pop up further back (twice a race at most). |
+| Seesaw Bridge | Tips with the weight of the marbles on it. |
+| Domino Run | Giant dominoes topple behind the leaders and block the marbles after them. |
+| Coin Rush | Lines of coins. Each one your marble rolls through is worth 2 🪙. |
+| Lucky Gates | One gate pays 25 🪙 and a push, the other takes 10 🪙 and slows you. |
+| Lightning Storm | A ring shows where the next bolt lands. Get hit and you're stunned. |
+| Banana Peels | Hit one and you spin out. |
+| Disco Floor | Green tiles speed you up, red ones slow you down, and they change on the beat. |
+| Giant Magnet | Drags the pack from wall to wall. |
+| Glow Cave | A dark cave lit by crystals, with rocks to dodge. |
+| Ice Rink | Very wide, very slippery, with springy boards. |
+| Swinging Bridge | A rope bridge that sways and tips marbles into the rails. |
+| Rolling Logs | A river crossing on spinning logs that push you along or hold you up. |
+| Half-Pipe | Wide with tall walls, so marbles swing from side to side. |
+| Three Lanes | Three lanes with ridges between: one quick, one bumpy, one that starts slow. |
+| The Staircase | A run of steps to bounce down. |
+| Log Flume | A fast water slide with a splash at the bottom. |
+| The Squeeze | Narrows until it's nearly single file. |
+| Double Jump | Two gaps back to back. |
+| Velodrome | One long, wide, high-walled turn. |
 | The Windmill | Big spinning bars across the channel; time it or get swatted. |
 | Portal Shortcut | One side of the channel has a portal (behind a slow patch) that pops marbles out 24 m further on. |
 | Bounce Pads | Trampolines that launch marbles over a row of stakes (huge on the Moon). |
@@ -233,7 +280,7 @@ js/host/
   hats3d.js             3D hats
   camera.js             all-marbles split screen and broadcast camera
   commentator.js        the commentary booth
-  party.js              betting mode: the draw, coins, shop, drink approvals, chat
+  party.js              betting mode: the draw, coins, shop, bribes, drink approvals
   parts.js, maps.js     3D for the party track parts and worlds
   sfx.js, midnight.js   sound effects (made in the browser) and the New Year takeover
 js/phone/              betting tabs and mini-games on the phone

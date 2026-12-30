@@ -1,16 +1,16 @@
 // Betting mode on the phone: the tab bar, picking a marble, mini-games, the
-// shop, stats and chat. The race tab itself (map, countdown, results) lives in
+// shop, stats and bribes. The race tab itself (map, countdown, results) lives in
 // play.html, which hands over here for everything else.
 import { SKIN_BY_ID, skinPreview, isCustomSkin, hasCustomSkin } from '../skins.js';
-import { POWERS, PRICES, DRINKS, GAME_PAY, LOYALTY } from '../powers.js';
+import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, LOYALTY } from '../powers.js';
 import { GAMES, GAME_IDS, createPlayer } from './games.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const TABS = [['race', '🏁', 'Race'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['stats', '📊', 'Stats'], ['chat', '💬', 'Chat']];
+const TABS = [['race', '🏁', 'Race'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['bribe', '💰', 'Bribe'], ['stats', '📊', 'Stats']];
 
 export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
-  let v = null, tab = 'race', designing = false, unread = 0, lastPhase = null, draftSig = '', shopSig = '', vouchSig = '';
+  let v = null, tab = 'race', designing = false, bribeSig = '', lastPhase = null, draftSig = '', shopSig = '', vouchSig = '';
   const thumbs = new Map(), asked = new Set();
   // a picture of any marble; photo marbles are fetched from the race screen once
   function pic(skin, size = 96) {
@@ -24,16 +24,15 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
   // ---------------- tabs ----------------
   const bar = $('tabs');
   for (const [id, icon, name] of TABS) {
-    const b = make('button'); b.dataset.t = id; b.innerHTML = '<i></i><span></span><em class="hidden"></em>';
+    const b = make('button'); b.dataset.t = id; b.innerHTML = '<i></i><span></span>';
     b.children[0].textContent = icon; b.children[1].textContent = name; b.onclick = () => go(id); bar.appendChild(b);
   }
   function go(id) {
     if (tab === 'games' && id !== 'games') idle();
     tab = id; designing = false;
-    if (id === 'chat') { unread = 0; send({ t: 'chatlog' }); }
     if (id === 'stats') send({ t: 'stats' });
     if (id === 'games') idle();
-    draftSig = shopSig = ''; window.scrollTo(0, 0); rerender();
+    draftSig = shopSig = bribeSig = ''; window.scrollTo(0, 0); rerender();
   }
   setInterval(() => { if (v?.mode === 'betting' && tab === 'stats' && !document.hidden) send({ t: 'stats' }); }, 4000);
 
@@ -45,7 +44,7 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     if (!on) { $('vouch').textContent = ''; vouchSig = ''; lastPhase = v.phase; return false; }
     // picking a marble and the results need the race tab, so jump there when they start
     if (v.phase !== lastPhase) { if (['draft', 'results'].includes(v.phase) && tab !== 'race') { go2race(); } if (v.phase !== 'draft' && v.phase !== 'lobby') designing = false; lastPhase = v.phase; }
-    for (const b of bar.children) { b.classList.toggle('on', b.dataset.t === tab); if (b.dataset.t === 'chat') { const e = b.querySelector('em'); e.textContent = unread > 9 ? '9+' : unread; e.classList.toggle('hidden', !unread); } }
+    for (const b of bar.children) { b.classList.toggle('on', b.dataset.t === tab); }
     const B = v.bet;
     $('pCoins').textContent = B.coins;
     $('pMult').textContent = '×' + B.mult; $('pMult').classList.toggle('hot', B.mult > 1);
@@ -57,6 +56,7 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     dock(null);
     showSection('s-' + tab);
     if (tab === 'shop') renderShop(B);
+    if (tab === 'bribe') renderBribe(B);
     if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult)} 🪙 per pass` + (B.mult > 1 ? ` (×${B.mult} loyalty)` : '');
     return true;
   }
@@ -102,26 +102,30 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
   }
 
   // ---------------- mini-games ----------------
-  let current = null, choice = null, lastId = null, nextT = null;
+  // Always a surprise: every game comes round once, in a shuffled order, before any
+  // repeats. Walk out on one and it's waiting when you come back.
+  let current = null, pending = null, lastId = null, nextT = null, bag = [];
+  function draw() {
+    if (!bag.length) { bag = [...GAME_IDS]; for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag[bag.length - 1] === lastId) bag.unshift(bag.pop()); }
+    return bag.pop();
+  }
   const player = createPlayer($('gBox'), $('gBar'), (ok, msg) => {
-    if (ok) send({ t: 'game', id: current }); buzz(ok ? [20, 30, 50] : 120);
+    if (ok) send({ t: 'game', id: current }); lastId = current; current = null; buzz(ok ? [20, 30, 50] : 120);
     blip(ok);
     const o = make('div', 'g-result ' + (ok ? 'ok' : 'no')); o.append(make('b', '', ok ? 'Passed!' : msg || 'Missed'), make('small', '', ok ? msg || '' : 'No coins this time')); $('gBox').appendChild(o);
     nextT = setTimeout(play, ok ? 1000 : 1200);
   });
   function idle() {
-    clearTimeout(nextT); player.stop(); current = null;
-    $('gName').textContent = choice ? GAMES[choice].name : 'Mini-games'; $('gHelp').textContent = 'Pass one to win coins. They keep coming until you leave.';
+    clearTimeout(nextT); player.stop(); if (current) pending = current; current = null;
+    $('gName').textContent = pending ? `${GAMES[pending].icon} ${GAMES[pending].name}` : 'Sideshow Alley'; $('gHelp').textContent = pending ? 'You left this one half way. Have another go.' : 'Pass a game to win coins. You never know which is next.';
     const box = $('gBox'); box.textContent = ''; const b = make('button', 'primary g-play', '▶ Play'); b.onclick = play; box.appendChild(b);
   }
   function play() {
     clearTimeout(nextT); if (tab !== 'games') return;
-    const pool = GAME_IDS.filter((g) => g !== lastId); current = choice || pool[Math.floor(Math.random() * pool.length)]; lastId = current;
+    current = pending || draw(); pending = null;
     $('gName').textContent = `${GAMES[current].icon} ${GAMES[current].name}`; $('gHelp').textContent = GAMES[current].help;
     player.start(current);
   }
-  const chips = $('gChips');
-  for (const id of [null, ...GAME_IDS]) { const b = make('button', 'gchip' + (id ? '' : ' on'), id ? `${GAMES[id].icon} ${GAMES[id].name}` : '🎲 Mix it up'); b.onclick = () => { choice = id; for (const x of chips.children) x.classList.toggle('on', x === b); play(); }; chips.appendChild(b); }
   document.addEventListener('visibilitychange', () => { if (document.hidden && tab === 'games') idle(); });
 
   let actx = null;
@@ -132,8 +136,9 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     const sig = JSON.stringify([B.coins, B.item, B.tilt, B.asking, B.waits.sip > 0 ? Math.ceil(B.waits.sip / 5) : 0, Math.ceil(B.waits.skull / 5)]);
     if (sig === shopSig) return; shopSig = sig;
     $('shHold').textContent = B.item ? `In your shop box: ${POWERS[B.item].icon} ${POWERS[B.item].name}. Use it during the race, then buy another.` : 'What you buy waits in your shop box, separate from your vape.';
-    const g = $('shGrid'); g.textContent = '';
+    $('shGrid').textContent = ''; $('shBest').textContent = '';
     for (const [key, price] of Object.entries(PRICES)) {
+      const g = $(SHOP_ONLY.includes(key) ? 'shBest' : 'shGrid');
       if (key === 'scramble' && !B.tilt) continue;
       const P = POWERS[key], b = make('button', 'buy' + (B.item === key ? ' held' : '')); b.style.setProperty('--c', P.color);
       b.innerHTML = '<i></i><b></b><small></small><em></em>'; b.children[0].textContent = P.icon; b.children[1].textContent = P.name; b.children[2].textContent = P.desc; b.children[3].textContent = `${price} 🪙`;
@@ -158,7 +163,33 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     }
   }
 
-  // ---------------- stats and chat ----------------
+  // ---------------- bribes ----------------
+  const deal = { to: 'winner', target: null, coins: 25 };
+  for (const b of $('brTo').children) b.onclick = () => { deal.to = b.dataset.v; bribeSig = ''; renderBribe(v.bet); };
+  for (const b of $('brAmt').children) b.onclick = () => { deal.coins = b.dataset.v === 'all' ? 'all' : Number(b.dataset.v); bribeSig = ''; renderBribe(v.bet); };
+  // what "all" works out to, split two ways when bribing both
+  const each = (B) => { const n = deal.to === 'both' && B.bribe.winner && B.bribe.second ? 2 : 1; return { n, c: deal.coins === 'all' ? Math.floor(B.coins / n) : deal.coins }; };
+  function renderBribe(B) {
+    const K = B.bribe, sig = JSON.stringify([K, B.coins, deal]); if (sig === bribeSig) return; bribeSig = sig;
+    $('brShut').classList.toggle('hidden', K.open); $('brOpen').classList.toggle('hidden', !K.open);
+    if (K.open && !K[deal.to] && deal.to !== 'both') deal.to = K.winner ? 'winner' : 'second';
+    for (const b of $('brTo').children) { b.classList.toggle('on', b.dataset.v === deal.to); b.disabled = b.dataset.v === 'both' ? !(K.winner && K.second) : !K[b.dataset.v]; }
+    if (deal.to === 'both' && !(K.winner && K.second)) deal.to = K.winner ? 'winner' : 'second';
+    const who = { winner: K.names?.winner || 'the winner', second: K.names?.second || 'second place' };
+    $('brWho').textContent = K.names ? `${deal.to === 'both' ? `${who.winner} and ${who.second}` : who[deal.to]} ${deal.to === 'both' ? 'are' : 'is'} choosing right now.` : `Whoever finishes ${deal.to === 'winner' ? 'first' : deal.to === 'second' ? 'second' : 'first or second'} gets your offer.`;
+    if (!K.racers.some((r) => r.pid === deal.target)) deal.target = null;
+    const g = $('brRacers'); g.textContent = '';
+    for (const r of K.racers) { const b = make('button', 'mcard' + (deal.target === r.pid ? ' mine' : '')); b.innerHTML = '<img alt=""><div><b></b></div>'; b.querySelector('img').src = pic(r.skin); b.querySelector('b').textContent = r.name; b.onclick = () => { deal.target = r.pid; bribeSig = ''; renderBribe(v.bet); buzz(15); }; g.append(b); }
+    if (!K.racers.length) g.append(make('p', 'dim', 'Nobody else has a marble in this race yet.'));
+    for (const b of $('brAmt').children) b.classList.toggle('on', String(deal.coins) === b.dataset.v);
+    const { n, c } = each(B), t = K.racers.find((r) => r.pid === deal.target), go = $('brGo'), ok = t && c >= 1 && c * n <= B.coins;
+    go.disabled = !ok; go.textContent = !t ? 'Pick who should drink' : c * n > B.coins || c < 1 ? 'Not enough coins' : `Offer ${c} 🪙${n > 1 ? ' each' : ''} to make ${t.name} drink`;
+    go.onclick = () => { send({ t: 'bribe', to: deal.to, target: deal.target, coins: c }); buzz([30, 30, 60]); };
+    $('brMineCard').classList.toggle('hidden', !K.mine.length); const m = $('brMine'); m.textContent = '';
+    for (const x of K.mine) { const d = make('div', 'srow'); const u = make('button', 'gchip', 'Take back'); u.onclick = () => { send({ t: 'unbribe', id: x.id }); buzz(20); }; d.append(make('b', '', `${x.to === 'winner' ? '🥇' : '🥈'} ${x.name} drinks`), make('span', 'gold', `${x.coins} 🪙`), u); m.append(d); }
+  }
+
+  // ---------------- stats ----------------
   function renderStats(s) {
     const M = s.me; $('stMe').textContent = '';
     for (const [k, x] of [['Loyalty', `×${M.mult}`], ['Coins won', M.earned], ['Games passed', M.games], ['Races', M.races]]) { const d = make('div'); d.append(make('b', '', x), make('small', '', k)); $('stMe').append(d); }
@@ -168,13 +199,6 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     const f = $('stForm'); f.textContent = ''; $('stFormCard').classList.toggle('hidden', !s.form.length);
     for (const m of s.form) { const d = make('div', 'srow'); const img = make('img'); img.alt = ''; img.src = pic(m.skin, 60); d.append(img, make('b', '', m.name), make('span', '', m.form.join(' · ')), make('span', 'gold', m.wins ? `🏆${m.wins}` : '')); f.append(d); }
   }
-  const log = $('chLog');
-  function addChat(m) { const d = make('div', 'cmsg' + (m.pid === localStorage.getItem('mm:pid') ? ' me' : '')); const img = make('img'); img.alt = ''; img.src = m.skin ? pic(m.skin, 60) : pic('custom:' + m.pid, 60); const w = make('div'); w.append(make('b', '', m.name), make('span', '', m.text)); d.append(img, w); log.prepend(d); while (log.children.length > 60) log.lastChild.remove(); }
-  const say = (text) => { text = text.trim(); if (text) { send({ t: 'chat', text }); buzz(15); } };
-  $('chSend').onclick = () => { say($('chIn').value); $('chIn').value = ''; };
-  $('chIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('chSend').click(); });
-  for (const q of ['🔥', '😂', '🍺', '💀', 'Skull!', 'Rigged!', "Let's go!", 'Drink up']) { const b = make('button', 'gchip', q); b.onclick = () => say(q); $('chQuick').append(b); }
-
   // ---------------- messages ----------------
   let toastT = null;
   function toast(text, kind = '') { const t = $('note'); t.textContent = text; t.className = 'note-toast show ' + kind; clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), kind === 'drink' ? 6000 : 2800); if (kind === 'drink') buzz([200, 80, 200]); }
@@ -187,8 +211,6 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
   function onMsg(m) {
     if (m.t === 'note') toast(m.text, m.kind);
     else if (m.t === 'gain') { if (v?.bet) v.bet.coins = m.coins; $('pCoins').textContent = m.coins; const s = $('gBox').querySelector('.g-result.ok small'); if (s) s.textContent = `+${m.n} 🪙`; const p = $('pCoins').parentElement; p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
-    else if (m.t === 'chat') { addChat(m.m); if (tab !== 'chat' && m.m.pid !== localStorage.getItem('mm:pid')) { unread++; if (v) update(v); } }
-    else if (m.t === 'chatlog') { log.textContent = ''; m.list.forEach(addChat); }
     else if (m.t === 'stats') renderStats(m);
     else if (m.t === 'thumb') { if (m.data) { thumbs.set(m.skin, m.data); draftSig = ''; if (v) rerender(); } }
     else if (m.t === 'midnight') midnight(m);
