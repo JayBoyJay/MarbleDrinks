@@ -1,13 +1,13 @@
 // Betting mode on the phone: the tab bar, picking a marble, mini-games, the
-// shop, stats and bribes. The race tab itself (map, countdown, results) lives in
+// shop, side bets, stats and bribes. The race tab itself (map, countdown, results) lives in
 // play.html, which hands over here for everything else.
 import { SKIN_BY_ID, skinPreview, isCustomSkin, hasCustomSkin } from '../skins.js';
-import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, LOYALTY } from '../powers.js';
+import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, LOYALTY, TRAILS, BET, REACTIONS } from '../powers.js';
 import { GAMES, GAME_IDS, createPlayer } from './games.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const TABS = [['race', '🏁', 'Race'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['bribe', '💰', 'Bribe'], ['stats', '📊', 'Stats']];
+const TABS = [['race', '🏁', 'Race'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['bets', '🔮', 'Bets'], ['bribe', '💰', 'Bribe'], ['stats', '📊', 'Stats']];
 
 export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
   let v = null, tab = 'race', designing = false, bribeSig = '', lastPhase = null, draftSig = '', shopSig = '', vouchSig = '';
@@ -31,10 +31,23 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     if (tab === 'games' && id !== 'games') idle();
     tab = id; designing = false;
     if (id === 'stats') send({ t: 'stats' });
+    if (id === 'bets') { sel = null; send({ t: 'board' }); }
+    giving = null; $('gfCard').classList.add('hidden');
     if (id === 'games') idle();
     draftSig = shopSig = bribeSig = ''; window.scrollTo(0, 0); rerender();
   }
   setInterval(() => { if (v?.mode === 'betting' && tab === 'stats' && !document.hidden) send({ t: 'stats' }); }, 4000);
+  setInterval(() => { if (v?.mode === 'betting' && tab === 'bets' && !document.hidden) send({ t: 'board' }); }, 1000);
+
+  // ---------------- reactions ----------------
+  let reactAt = 0;
+  REACTIONS.forEach((e, i) => { const b = make('button', '', e); b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); const n = performance.now(); if (n - reactAt < 320) return; reactAt = n; send({ t: 'react', i }); buzz(12); b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); }); $('react').append(b); });
+  // the emoji row and the special-race banner sit on top of the race tab, in both modes
+  function extras(view, elsewhere) {
+    const on = view?.you?.joined && !elsewhere, ph = view?.phase;
+    $('react').classList.toggle('hidden', !on || !['countdown', 'race', 'finishing', 'results'].includes(ph));
+    const S = on && ['draft', 'countdown', 'race', 'finishing'].includes(ph) ? view.special : null, el = $('special'); el.classList.toggle('hidden', !S); if (S && el.dataset.id !== S.id) { el.dataset.id = S.id; el.children[0].textContent = S.icon; el.children[1].textContent = S.name; el.children[2].textContent = S.desc; }
+  }
 
   // called with every update from the race screen, before the race tab draws
   function update(view) {
@@ -43,7 +56,7 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     $('tabs').classList.toggle('hidden', !on); $('purse').classList.toggle('hidden', !on);
     if (!on) { $('vouch').textContent = ''; vouchSig = ''; lastPhase = v.phase; return false; }
     // picking a marble and the results need the race tab, so jump there when they start
-    if (v.phase !== lastPhase) { if (['draft', 'results'].includes(v.phase) && tab !== 'race') { go2race(); } if (v.phase !== 'draft' && v.phase !== 'lobby') designing = false; lastPhase = v.phase; }
+    if (v.phase !== lastPhase) { if (v.phase === 'draft') { kind = 'win'; sel = null; brd = null; } if (['draft', 'results'].includes(v.phase) && tab !== 'race') { go2race(); } if (v.phase !== 'draft' && v.phase !== 'lobby') designing = false; lastPhase = v.phase; }
     for (const b of bar.children) { b.classList.toggle('on', b.dataset.t === tab); }
     const B = v.bet;
     $('pCoins').textContent = B.coins;
@@ -57,7 +70,8 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     showSection('s-' + tab);
     if (tab === 'shop') renderShop(B);
     if (tab === 'bribe') renderBribe(B);
-    if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult)} 🪙 per pass` + (B.mult > 1 ? ` (×${B.mult} loyalty)` : '');
+    if (tab === 'bets') renderBets();
+    if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult * (B.double ? 2 : 1))} 🪙 per pass` + (B.double ? ' (double coins!)' : B.mult > 1 ? ` (×${B.mult} loyalty)` : '');
     return true;
   }
   function go2race() { idle(); tab = 'race'; draftSig = ''; buzz([40, 40, 80]); }
@@ -133,16 +147,24 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
 
   // ---------------- shop ----------------
   function renderShop(B) {
-    const sig = JSON.stringify([B.coins, B.item, B.tilt, B.asking, B.waits.sip > 0 ? Math.ceil(B.waits.sip / 5) : 0, Math.ceil(B.waits.skull / 5)]);
+    const sig = JSON.stringify([B.trails, B.trail, B.sale, B.coins, B.item, B.tilt, B.asking, B.waits.sip > 0 ? Math.ceil(B.waits.sip / 5) : 0, Math.ceil(B.waits.skull / 5)]);
     if (sig === shopSig) return; shopSig = sig;
     $('shHold').textContent = B.item ? `In your shop box: ${POWERS[B.item].icon} ${POWERS[B.item].name}. Use it during the race, then buy another.` : 'What you buy waits in your shop box, separate from your vape.';
     $('shGrid').textContent = ''; $('shBest').textContent = '';
-    for (const [key, price] of Object.entries(PRICES)) {
+    const cost = (n) => (B.sale ? Math.ceil(n / 2) : n), tag = (el, n) => { if (B.sale) { const s = make('s', '', n); el.append(s, ' '); } el.append(`${cost(n)} 🪙`); };
+    for (const [key, full] of Object.entries(PRICES)) {
+      const price = cost(full);
       const g = $(SHOP_ONLY.includes(key) ? 'shBest' : 'shGrid');
       if (key === 'scramble' && !B.tilt) continue;
       const P = POWERS[key], b = make('button', 'buy' + (B.item === key ? ' held' : '')); b.style.setProperty('--c', P.color);
-      b.innerHTML = '<i></i><b></b><small></small><em></em>'; b.children[0].textContent = P.icon; b.children[1].textContent = P.name; b.children[2].textContent = P.desc; b.children[3].textContent = `${price} 🪙`;
+      b.innerHTML = '<i></i><b></b><small></small><em></em>'; b.children[0].textContent = P.icon; b.children[1].textContent = P.name; b.children[2].textContent = P.desc; tag(b.children[3], full);
       b.disabled = !!B.item || B.coins < price; b.onclick = () => { send({ t: 'buy', key }); buzz(30); }; g.appendChild(b);
+    }
+    const tr = $('shTrails'); tr.textContent = '';
+    for (const [id, T] of Object.entries(TRAILS)) {
+      const own = B.trails.includes(id), on = B.trail === id, b = make('button', 'buy trail' + (on ? ' held' : '')); b.style.setProperty('--c', T.color); b.innerHTML = '<i></i><b></b><em></em>'; b.children[0].textContent = T.icon; b.children[1].textContent = T.name;
+      if (own) b.children[2].textContent = on ? 'On. Tap to stop' : 'Yours. Tap to use'; else tag(b.children[2], T.price);
+      b.disabled = !own && B.coins < cost(T.price); b.onclick = () => { send({ t: 'trail', id }); buzz(30); }; tr.appendChild(b);
     }
     const d = $('shDrinks'); d.textContent = '';
     for (const [kind, K] of Object.entries(DRINKS)) {
@@ -189,19 +211,55 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     for (const x of K.mine) { const d = make('div', 'srow'); const u = make('button', 'gchip', 'Take back'); u.onclick = () => { send({ t: 'unbribe', id: x.id }); buzz(20); }; d.append(make('b', '', `${x.to === 'winner' ? '🥇' : '🥈'} ${x.name} drinks`), make('span', 'gold', `${x.coins} 🪙`), u); m.append(d); }
   }
 
+  // ---------------- side bets ----------------
+  // tap once to choose, tap the same one again to bet. The odds move all the time,
+  // so the tiles are updated in place and never jump about under your thumb.
+  let brd = null, kind = 'win', stake = BET.stakes[1], sel = null; const tiles = new Map();
+  for (const b of $('btKind').children) b.onclick = () => { kind = b.dataset.v; sel = null; renderBets(); buzz(12); };
+  for (const n of BET.stakes) { const b = make('button', '', `${n} 🪙`); b.onclick = () => { stake = n; renderBets(); buzz(12); }; b.dataset.v = n; $('btAmt').append(b); }
+  function renderBets() {
+    const K = brd, g = $('btGrid'), open = !!K?.open, list = open ? K[kind] : [], coins = v?.bet?.coins ?? 0;
+    $('btShut').classList.toggle('hidden', open || !K); $('btOpen').classList.toggle('hidden', !open);
+    $('btShutT').textContent = ['race', 'finishing', 'results'].includes(v?.phase) ? 'Bets are closed for this race' : 'Bets open when the marbles are drawn';
+    for (const b of $('btKind').children) b.classList.toggle('on', b.dataset.v === kind); for (const b of $('btAmt').children) { b.classList.toggle('on', Number(b.dataset.v) === stake); b.disabled = Number(b.dataset.v) > coins; }
+    $('btBar').style.transform = `scaleX(${open ? 1 - K.shut : 0})`;
+    $('btHelp').textContent = kind === 'win' ? 'Any marble but your own. Bets shut when the leader gets half way.' : K?.draft ? 'You can bet on this once the race starts and everyone’s picked.' : list.length ? 'Last out of the marbles people are backing.' : 'Needs at least two players with marbles.';
+    const seen = new Set(), full = (K?.mine.length || 0) >= BET.slips;
+    for (const m of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
+      const id = kind + m.id; seen.add(id); let t = tiles.get(id);
+      if (!t) { t = make('button', 'mcard bt'); t.innerHTML = '<img alt=""><div><b></b><small></small></div><em></em>'; t.querySelector('b').textContent = m.name; t.onclick = () => tapBet(id, m.id); tiles.set(id, t); g.append(t); }
+      const pay = Math.min(BET.max, Math.round(stake * m.x)), on = sel === id; const src = pic(m.skin); if (t.dataset.src !== src) { t.dataset.src = src; t.querySelector('img').src = src; }
+      t.classList.toggle('mine', on); t.classList.toggle('gone', m.you); t.disabled = m.you || full; t.querySelector('em').textContent = '×' + m.x;
+      t.querySelector('small').textContent = on ? (coins < stake ? 'Too few coins' : `Tap to win ${pay}`) : m.you ? (kind === 'win' ? 'Your marble' : 'You') : [m.place ? ord(m.place) : '', kind === 'win' ? m.by : ''].filter(Boolean).join(' · ') || 'Free';
+    }
+    for (const [id, t] of tiles) if (!seen.has(id)) { t.remove(); tiles.delete(id); }
+    const mine = K?.mine || [], box = $('btMine'); $('btMineCard').classList.toggle('hidden', !mine.length); box.textContent = '';
+    for (const b of mine) { const d = make('div', 'srow'); d.append(make('b', '', `${b.kind === 'win' ? '🏆' : '🍺'} ${b.name} ${b.kind === 'win' ? 'to win' : 'to come last'}`), make('span', '', `${b.coins} 🪙`), make('span', 'gold', `pays ${b.pays}`)); box.append(d); }
+    if (full) $('btHelp').textContent = `That’s your ${BET.slips} bets for this race.`;
+  }
+  function tapBet(id, target) { if (sel !== id) { sel = id; buzz(15); renderBets(); return; } send({ t: 'bet', kind, target, coins: stake }); sel = null; buzz([30, 30, 60]); renderBets(); }
+
+  // ---------------- gifts ----------------
+  let giving = null;
+  for (const n of [10, 25, 50, 100]) { const b = make('button', '', `${n} 🪙`); b.dataset.v = n; b.onclick = () => { if (giving) send({ t: 'gift', to: giving.pid, coins: n }); giving = null; $('gfCard').classList.add('hidden'); buzz([20, 30, 50]); }; $('gfAmt').append(b); }
+  $('gfNo').onclick = () => { giving = null; $('gfCard').classList.add('hidden'); };
+  function gift(r) { giving = r; $('gfWho').textContent = `Send coins to ${r.name}`; for (const b of $('gfAmt').children) b.disabled = Number(b.dataset.v) > (v?.bet?.coins ?? 0); $('gfCard').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' }); buzz(15); }
+
   // ---------------- stats ----------------
   function renderStats(s) {
     const M = s.me; $('stMe').textContent = '';
     for (const [k, x] of [['Loyalty', `×${M.mult}`], ['Coins won', M.earned], ['Games passed', M.games], ['Races', M.races]]) { const d = make('div'); d.append(make('b', '', x), make('small', '', k)); $('stMe').append(d); }
     $('stLoyal').textContent = M.marble ? `Backing ${M.marble}, ${M.streak} ${M.streak === 1 ? 'race' : 'races'} running.` : 'Back the same marble race after race and your coins grow faster.';
     const t = $('stRows'); t.textContent = '';
-    s.rows.forEach((r, i) => { const d = make('div', 'srow' + (r.you ? ' you' : '')); const img = make('img'); img.alt = ''; img.src = pic(r.skin, 60); d.append(make('i', '', i + 1), img, make('b', '', r.name), make('span', '', `${r.pts} pts`), make('span', 'gold', `${r.coins} 🪙`), make('span', '', `🍺${r.drinks} 🥃${r.sips}`)); t.append(d); });
+    s.rows.forEach((r, i) => { const d = make('div', 'srow' + (r.you ? ' you' : '')); const img = make('img'); img.alt = ''; img.src = pic(r.skin, 60); d.append(make('i', '', i + 1), img, make('b', '', r.name), make('span', '', `${r.pts} pts`), make('span', 'gold', `${r.coins} 🪙`), make('span', '', `🍺${r.drinks} 🥃${r.sips}`)); if (r.pid) { const b = make('button', 'gchip gift', '🎁'); b.title = `Send coins to ${r.name}`; b.onclick = () => gift(r); d.append(b); } else d.append(make('span', 'gift')); t.append(d); });
     const f = $('stForm'); f.textContent = ''; $('stFormCard').classList.toggle('hidden', !s.form.length);
     for (const m of s.form) { const d = make('div', 'srow'); const img = make('img'); img.alt = ''; img.src = pic(m.skin, 60); d.append(img, make('b', '', m.name), make('span', '', m.form.join(' · ')), make('span', 'gold', m.wins ? `🏆${m.wins}` : '')); f.append(d); }
   }
   // ---------------- messages ----------------
-  let toastT = null;
-  function toast(text, kind = '') { const t = $('note'); t.textContent = text; t.className = 'note-toast show ' + kind; clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), kind === 'drink' ? 6000 : 2800); if (kind === 'drink') buzz([200, 80, 200]); }
+  let toastT = null, waiting = [], busyT = 0;
+  // several at once (a bet, a prize, an unlock) take turns
+  function toast(text, kind = '') { const now = performance.now(); if (kind !== 'drink' && now < busyT) { waiting.push([text, kind]); if (waiting.length === 1) setTimeout(function go() { const m = waiting.shift(); if (m) { busyT = 0; say(...m); } if (waiting.length) setTimeout(go, 2100); }, busyT - now); return; } say(text, kind); }
+  function say(text, kind) { busyT = performance.now() + (kind === 'drink' ? 4000 : 1900); const t = $('note'); t.textContent = text; t.className = 'note-toast show ' + kind; clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), kind === 'drink' ? 6000 : 2800); if (kind === 'drink') buzz([200, 80, 200]); }
   let mnT = null;
   function midnight(m) {
     clearInterval(mnT); const box = $('mnPhone'); box.classList.toggle('hidden', m.left == null); if (m.left == null) return;
@@ -212,11 +270,12 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     if (m.t === 'note') toast(m.text, m.kind);
     else if (m.t === 'gain') { if (v?.bet) v.bet.coins = m.coins; $('pCoins').textContent = m.coins; const s = $('gBox').querySelector('.g-result.ok small'); if (s) s.textContent = `+${m.n} 🪙`; const p = $('pCoins').parentElement; p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
     else if (m.t === 'stats') renderStats(m);
+    else if (m.t === 'board') { brd = m; if (tab === 'bets') renderBets(); }
     else if (m.t === 'thumb') { if (m.data) { thumbs.set(m.skin, m.data); draftSig = ''; if (v) rerender(); } }
     else if (m.t === 'midnight') midnight(m);
     else return false;
     return true;
   }
 
-  return { update, onMsg, renderDraft, designUi, saveDesign, pic, get designing() { return designing; }, set designing(x) { designing = x; }, get tab() { return tab; }, go };
+  return { update, extras, onMsg, renderDraft, designUi, saveDesign, pic, get designing() { return designing; }, set designing(x) { designing = x; }, get tab() { return tab; }, go };
 }

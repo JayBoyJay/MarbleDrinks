@@ -66,7 +66,7 @@ export class RaceSim {
         drag: 0.97 + rand() * 0.06, roll: 0.9 + rand() * 0.2,
         ph1: rand() * 100, ph2: rand() * 100, wob: 0.7 + rand() * 0.6,
         finished: false, finishTime: null, place: null,
-        boosts: BOOSTS_PER_RACE, boostT: 0, boostCd: 0, stuckT: 0,
+        boosts: this.opts.boostCount || BOOSTS_PER_RACE, boostT: 0, boostCd: 0, stuckT: 0,
         lastSection: null, airT: 0, steer: 0,
         power: null, botUseAt: 0, ghostT: 0, magnetT: 0, shieldT: 0, frozenT: 0, scrambleT: 0,
         botBoostAt: [8 + rand() * 20, 25 + rand() * 25, 45 + rand() * 30],
@@ -233,7 +233,7 @@ export class RaceSim {
       const from = this.marbles.find((m) => m.id === q.from);
       // up in the air or in a bubble when it arrives: it goes straight underneath
       if (x.h > 0.75 || x.ghostT > 0) { this.events.push({ type: 'boom', s: q.s + 2, u: q.u, miss: true, dodged: x.id }); continue; }
-      this.events.push({ type: 'boom', s: q.s, u: q.u, id: x.id });
+      this.events.push({ type: 'boom', s: q.s, u: q.u, id: x.id, by: q.from });
       if (x.starT > 0) this.events.push({ type: 'blocked', id: x.id, by: q.from });
       else if (x.shieldT > 0) { x.shieldT = 0; this.events.push({ type: 'blocked', id: x.id, by: q.from }); }
       else if (x.mirrorT > 0) { x.mirrorT = 0; this.events.push({ type: 'mirror', id: x.id, by: q.from, power: 'missile' }); if (from && !from.finished && from.starT <= 0) this.afflict('missile', from, x); }
@@ -808,6 +808,9 @@ export class RaceSim {
       return progress(b) - progress(a);
     });
   }
+
+  // the order that counts: back to front when last place wins
+  ranking() { const st = this.standings(); return this.opts.flip ? st.reverse() : st; }
 
   allFinished() { return this.marbles.every((m) => m.finished); }
 }

@@ -38,13 +38,49 @@ The default way to play, made for a party where people wander in and out. Switch
 5. **Stay loyal.** Back the same marble in consecutive races and your coins grow faster: ×1, ×1.5, ×2, ×2.5, then ×3. A marble you backed last time always makes the next draw.
 6. **Drink for coins.** Take a sip (+25 🪙) or skull one (+120 🪙, once every 10 minutes). Somebody else has to approve it on their phone first. Any drink counts, water included.
 7. **Bribe the winner.** From the start of the race until they choose, offer coins to the winner, second place or both to make somebody drink. They hear offers for 12 seconds before they can pick, and see the money next to each name. If they pick your person they keep your coins. If not, you get them back. If a winner doesn't choose in time, the biggest bribe decides.
-8. **The damage** works the same as racing mode, going by the backed marbles: best hands out a drink, second a sip, last drinks, second last sips.
+8. **Side bets.** The **Bets** tab takes 10, 25 or 50 🪙 on a marble that isn't yours to win, or on which player comes last. The odds follow the race and are locked in when you bet, and betting shuts when the leader gets half way. One bet pays 500 🪙 at most, four bets a race. Pick the marble you bet on and you get the bet back.
+9. **Gifts.** Tap 🎁 next to somebody on the **Stats** leaderboard to send them coins.
+10. **The damage** works the same as racing mode, going by the backed marbles: best hands out a drink, second a sip, last drinks, second last sips.
 
 **Coming and going:** a small join code stays on the TV during races. Scan mid-race and tap **Give me a marble** to take over a free one (until the leader reaches half way). Races start by themselves on a timer, so nobody has to tap ready. Leave and come back later, and your coins and points are still there. Set **Next race** to *Wait* in the lobby if you'd rather start each one yourself, or press **P** to hold things.
 
-**Phone tabs:** Race (live map, picking, results), Games, Shop, Bribe and Stats (leaderboard and marble form). The race buttons stay along the bottom on every tab.
+**Phone tabs:** Race (live map, picking, results), Games, Shop, Bets, Bribe and Stats (leaderboard, gifts and marble form). The race buttons stay along the bottom on every tab.
+
+**Reactions:** the row of emoji at the top of the Race tab floats them up the TV with your name. It works in racing mode too, and for people who are only watching.
+
+**Trails:** the shop sells Sparks, Bubbles, Stardust, Confetti, Fire and Rainbow. Buy one once and it follows whichever marble you back, all night. Tap it again to switch it off.
 
 **Mini-games:** Laughing Clowns, High Striker, Duck Shoot, Ring Toss, Tin Can Alley, Balloon Darts, Claw Machine, Hoop Shot, Spin the Wheel, Fairy Floss, Stop the Marble, Quick Draw, Cup Shuffle, Copy Cat, Odd One Out, Vape Whack and Pump It Up.
+
+## Special races
+
+Every fifth race has a twist, announced while people pick their marbles. Each one comes up once before any repeats.
+
+| Race | What changes |
+|---|---|
+| 💰 Double Coins | Prizes, mini-games and coins on the track pay double |
+| 🙃 Last Place Wins | The slowest marble home wins and the fastest one drinks |
+| 🏷️ Half-Price Shop | Everything in the shop is half price until the finish |
+| ⚡ Boost Bonanza | Six boosts each instead of three |
+| 🌟 Golden Marble | One backed marble is secretly worth 200 🪙. You find out which at the finish |
+
+Racing mode has no coins, so it only gets Last Place Wins and Boost Bonanza. Turn them off with **Special races** in the lobby.
+
+## The finish
+
+- **Photo finish:** when two marbles are neck and neck at the line, the race drops into slow motion and you get a still with the gap.
+- **Replay:** the best moment of the race, shown from in front of the marble. Quiet races don't get one.
+- **Podium:** the top three, with their backers' names.
+
+Phones show the results straight away, so people can bribe and choose while the TV plays the replay. Press **Enter** or **Skip** to move on, or turn it all off with **Finish show** in the lobby.
+
+## Awards night
+
+**🏆 Awards night** in the lobby (or **🏆 Awards** on the results screen) hands out the trophies one at a time: Sideshow Champion, Most Loyal, Biggest Menace, Heart of Gold, Fortune Teller, Best Briber, Most Easily Bought, Richest, Unluckiest, Thirstiest and Champion of the Night. Awards nobody earned are left out. Click or press Enter to move along. The race flow waits until it's done, and nothing is reset afterwards.
+
+## Weather
+
+Rain, fog and snow change the look and the light, never the racing. By default about half the races get some, depending on the world (the moon and the two indoor ones stay clear). Pick one yourself with **Weather** in the lobby.
 
 ## Midnight on New Year's Eve
 
@@ -122,9 +158,13 @@ With a local AI model running, Dusty writes fresh colour commentary from the liv
 
 Both of these run through the local server (`start.bat`), because a website on GitHub Pages can't talk to programs on your computer. Turn **AI banter** on in the lobby and pick the model. If the AI is slow or not running, the booth falls back to the scripted lines.
 
+## Unlockable skins
+
+Finish ahead of every other player to earn these: Champion (once), Fireworks (twice), Mirror Ball (3 times), Hologram (5) and Plasma (8). They show up locked where you design your marble.
+
 ## Hats
 
-Pick a hat on your phone in the lobby: top hat, party hat, crown, cowboy, viking, propeller cap, wizard, chef, halo, traffic cone, Santa, sombrero or bunny ears. Hats float just above your marble and stay upright while it rolls. Propellers spin, halos bob, and CPU marbles sometimes wear one too.
+Pick a hat on your phone in the lobby: top hat, party hat, crown, cowboy, viking, propeller cap, wizard, chef, halo, traffic cone, Santa, sombrero, bunny ears, or one of the New Year's Eve ones: the new year on a headband, bubbly, a disco ball, sparklers, a clock at midnight and a sky rocket. Hats float just above your marble and stay upright while it rolls. Propellers spin, halos bob, and CPU marbles sometimes wear one too.
 
 ## Power-ups
 
@@ -280,7 +320,10 @@ js/host/
   hats3d.js             3D hats
   camera.js             all-marbles split screen and broadcast camera
   commentator.js        the commentary booth
-  party.js              betting mode: the draw, coins, shop, bribes, drink approvals
+  party.js, odds.js     betting mode: the draw, coins, shop, bribes, side bets, drink approvals
+  specials.js           the twist every fifth race
+  show.js, awards.js    photo finish, replay and podium; awards night
+  fx.js                 marble trails and weather (looks only)
   parts.js, maps.js     3D for the party track parts and worlds
   sfx.js, midnight.js   sound effects (made in the browser) and the New Year takeover
 js/phone/              betting tabs and mini-games on the phone

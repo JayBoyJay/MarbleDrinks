@@ -14,5 +14,12 @@ export const HATS = [
   { id: 'santa', name: 'Santa', icon: '🎅' },
   { id: 'sombrero', name: 'Sombrero', icon: '🌮' },
   { id: 'bunny', name: 'Bunny ears', icon: '🐰' },
+  // New Year's Eve
+  { id: 'newyear', name: 'New year', icon: '🎊' },
+  { id: 'bubbly', name: 'Bubbly', icon: '🍾' },
+  { id: 'disco', name: 'Disco ball', icon: '🪩' },
+  { id: 'sparklers', name: 'Sparklers', icon: '🎇' },
+  { id: 'clock', name: 'Midnight', icon: '🕛' },
+  { id: 'rocket', name: 'Sky rocket', icon: '🚀' },
 ];
 export const HAT_IDS = HATS.map((h) => h.id);

@@ -7,8 +7,12 @@ import { RaceSim, BOOSTS_PER_RACE, BOOST_COOLDOWN, progress } from './sim.js';
 import { createParty, COIN_WORTH, LUCKY, UNLUCKY } from './party.js';
 import { Sfx } from './sfx.js';
 import { Midnight } from './midnight.js';
-import { SKINS, SKIN_BY_ID, skinPreview, registerCustomSkin, isCustomSkin, customSkinId, skinName, hasCustomSkin, skinColor } from '../skins.js';
-import { POWERS } from '../powers.js';
+import { Show } from './show.js';
+import { Awards } from './awards.js';
+import { chooseWeather, WEATHER } from './fx.js';
+import { nextSpecial, EVERY } from './specials.js';
+import { SKINS, UNLOCKS, SKIN_BY_ID, skinPreview, registerCustomSkin, isCustomSkin, customSkinId, skinName, hasCustomSkin, skinColor } from '../skins.js';
+import { POWERS, REACTIONS } from '../powers.js';
 import { HostNet } from '../net.js';
 import { qrSvg } from '../qr.js';
 import { HATS, HAT_IDS } from '../hats.js';
@@ -34,12 +38,15 @@ const state = {
   phase: 'lobby',
   players: new Map(Object.entries(store.load('players', {})).map(([pid, p]) => [pid, { ...p, connected: false, ready: false }])),
   tally: store.load('tally', {}),
-  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
+  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, show: true, specials: true, weather: 'random', banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
   track: null,
   sim: null,
   raceTime: 0,
   results: null,
   countdownT: 0,
+  raceNo: store.load('raceNo', 0), // races finished tonight; every fifth has a twist
+  special: null,
+  weather: 'clear',
 };
 
 // settings saved by older versions: switch them to the new per-player split screen once
@@ -90,7 +97,8 @@ const caster = new Commentator({
 function newTrack() {
   const theme = state.settings.theme === 'random' ? THEME_KEYS[Math.floor(Math.random() * THEME_KEYS.length)] : state.settings.theme;
   state.track = generateTrack({ theme, length: state.settings.length, banned: state.settings.banned });
-  world.buildTrack(state.track);
+  state.weather = chooseWeather(theme, state.settings.weather);
+  world.buildTrack(state.track, state.weather);
   director.setMode('orbit');
   renderTrackCard();
   pushViews();
@@ -109,7 +117,7 @@ const sfx = new Sfx();
 const betting = () => state.settings.mode === 'betting';
 // the marble a player is racing or backing right now
 function marbleOf(pid) { return (state.sim && state.phase !== 'lobby' && state.phase !== 'draft' && state.sim.marbles.find((m) => m.owner === pid)) || null; }
-function ensureTally(pid) { const p = state.players.get(pid); return (state.tally[pid] ||= { name: p?.name || '?', skin: p?.skin || 'ruby', pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0 }); }
+function ensureTally(pid) { const p = state.players.get(pid); return (state.tally[pid] ||= { name: p?.name || '?', skin: p?.skin || 'ruby', pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0, crowns: 0 }); }
 const saveTally = () => store.save('tally', state.tally);
 // betting mode: the draw, wallets, shop, drink approvals and bribes
 const party = createParty({
@@ -119,7 +127,21 @@ const party = createParty({
     m.color = skinColor(m.skin); world.relabel(m.id, betting() ? `${m.name} · ${who}` : who);
     feedLine(`🎲 ${who} jumps in on ${m.name}`); caster.line('claimed', { a: m.name, who }, 1.8, 5); sfx.play('coin');
   },
+  onTrail: (id, trail) => world.setTrail(id, trail),
 });
+const cinema = new Show({ world, director, sfx, caster, name: (m) => (betting() && m.backer ? `${m.name} (${m.backer})` : m.name) });
+cinema.onDone = () => { if (state.phase === 'results') renderResults(); };
+const awards = new Awards({
+  sfx, caster, tell: (pid, text) => sendTo(pid, { t: 'note', text, kind: 'good' }), onEnd: () => {},
+  people: () => [...new Set([...state.players.keys(), ...Object.keys(state.tally)])].map((pid) => ({ pid, name: nameOf(pid), skin: state.players.get(pid)?.skin || state.tally[pid]?.skin, t: state.tally[pid] || {}, w: party.peek(pid) })),
+});
+function startAwards() { unlockAudio(); if (!awards.start()) toast('Finish a race first, then hand out the trophies.'); }
+// an emoji from somebody's phone drifts up the screen
+const reactAt = new Map();
+function react(pid, i) {
+  const e = REACTIONS[i], p = state.players.get(pid), now = performance.now(), box = $('floats'); if (!e || !p || now - (reactAt.get(pid) || 0) < 300 || box.children.length > 36) return; reactAt.set(pid, now);
+  const d = document.createElement('div'), b = document.createElement('i'), s = document.createElement('span'); b.textContent = e; s.textContent = p.name; d.append(b, s); d.style.left = 4 + Math.random() * 64 + '%'; d.style.setProperty('--sway', (Math.random() - 0.5) * 90 + 'px'); d.onanimationend = (x) => { if (x.target === d) d.remove(); }; box.append(d); sfx.play('pop');
+}
 const midnight = new Midnight({ sfx, onTakeover: (left, year) => { caster.stop(); net.broadcast({ t: 'midnight', left, year }); }, onEnd: () => { net.broadcast({ t: 'midnight', left: null }); } });
 
 function onServer(m) {
@@ -147,6 +169,7 @@ function freeSkin() {
 function onPhone(pid, msg) {
   let p = state.players.get(pid);
   if (party.onPhone(pid, msg, p)) { if (['claim', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); if (msg.t === 'bribe' || msg.t === 'unbribe') { if (state.phase === 'results') renderResults(); } return; }
+  if (msg.t === 'react') { react(pid, msg.i); return; }
   const mb = marbleOf(pid);
   switch (msg.t) {
     case 'join': {
@@ -182,6 +205,8 @@ function onPhone(pid, msg) {
       if (!p) break;
       if (isCustomSkin(msg.skin)) { if (msg.skin === customSkinId(pid) && p.photo) { p.skin = msg.skin; savePlayers(); party.restyle(pid); } break; }
       if (!SKIN_BY_ID[msg.skin]) break;
+      const need = SKIN_BY_ID[msg.skin].need || 0;
+      if ((state.tally[pid]?.crowns || 0) < need) { sendTo(pid, { t: 'note', text: `Beat every other player ${need === 1 ? 'once' : need + ' times'} to unlock that one.`, kind: 'bad' }); break; }
       const takenBy = [...state.players.values()].find((o) => o.skin === msg.skin && o.pid !== pid);
       if (!takenBy || betting()) { p.skin = msg.skin; savePlayers(); party.restyle(pid); }
       break;
@@ -238,7 +263,7 @@ function viewFor(pid) {
   const all = [...state.players.values()];
   const v = {
     t: 'view', phase: state.phase,
-    you: p ? { joined: true, name: p.name, skin: p.skin, hat: p.hat || 'none', ready: !!p.ready, out: !!p.out, hasPhoto: !!p.photo } : { joined: false },
+    you: p ? { joined: true, name: p.name, skin: p.skin, hat: p.hat || 'none', ready: !!p.ready, out: !!p.out, hasPhoto: !!p.photo, crowns: state.tally[pid]?.crowns || 0 } : { joined: false },
     taken: betting() ? [] : all.filter((o) => o.pid !== pid).map((o) => o.skin),
     players: state.phase !== 'lobby' ? [] : all.map((o) => ({ name: o.name, skin: o.skin, ready: !!o.ready, connected: !!o.connected, you: o.pid === pid })),
     boostsOn: state.settings.boosts,
@@ -247,6 +272,7 @@ function viewFor(pid) {
     track: state.track ? { name: THEMES[state.track.theme].name } : null,
     countdown: state.phase === 'countdown' ? Math.ceil(state.countdownT) : null,
     paused: !!state.paused,
+    special: state.special && state.phase !== 'lobby' ? { id: state.special.id, name: state.special.name, icon: state.special.icon, desc: state.special.desc } : null,
   };
   party.view(pid, v);
   // what the phone needs to draw its own radar: the track seed (phones rebuild
@@ -260,7 +286,7 @@ function viewFor(pid) {
     };
   }
   if ((state.phase === 'race' || state.phase === 'finishing') && state.sim) {
-    const st = state.sim.standings();
+    const st = state.sim.ranking();
     const idx = st.findIndex((m) => m.owner === pid);
     if (idx >= 0) {
       const m = st[idx];
@@ -308,9 +334,9 @@ function connectedHumans() { return humans().filter((p) => p.connected); }
 
 function renderLobby() {
   $('botCount').textContent = state.settings.bots;
-  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
+  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials'], ['wxSeg', 'weather'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
     for (const b of $(seg).querySelectorAll('button')) {
-      const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
+      const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight', 'show', 'specials'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
       b.classList.toggle('on', state.settings[key] === val);
     }
   }
@@ -357,6 +383,7 @@ function renderTrackCard() {
   renderParts();
   const len = document.createElement('span'); len.className = 'chip'; len.style.background = 'var(--hot)';
   len.textContent = `${Math.round(tr.finishS)} m`; chips.appendChild(len);
+  if (state.weather !== 'clear') { const w = document.createElement('span'); w.className = 'chip'; w.textContent = `${WEATHER[state.weather].icon} ${WEATHER[state.weather].name}`; chips.appendChild(w); }
 }
 
 function renderTally() {
@@ -381,7 +408,7 @@ function bindLobby() {
   for (const b of $('aiSeg').querySelectorAll('button')) b.onclick = () => { state.settings.aiWriter = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); checkAi(); };
   for (const [sel, i] of [['voiceSel', 0], ['voiceSel2', 1]]) $(sel).onchange = () => { state.settings.voices.kitten[i] = $(sel).value; applyVoiceSettings(); saveSettings(); };
   $('aiModel').onchange = () => { state.settings.aiModel = $('aiModel').value; saveSettings(); };
-  for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
+  for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
   for (const b of $('modeSeg').querySelectorAll('button')) b.onclick = () => {
     if (state.settings.mode === b.dataset.v) return;
     state.settings.mode = b.dataset.v; state.settings.camera = betting() ? 'carousel' : 'players'; director.style = state.settings.camera;
@@ -390,6 +417,8 @@ function bindLobby() {
   };
   $('vol').value = state.settings.vol; $('vol').oninput = () => { state.settings.vol = Number($('vol').value); applySound(); store.save('settings', state.settings); sfx.play('coin'); };
   $('mnTest').onclick = () => midnight.test();
+  for (const b of $('wxSeg').querySelectorAll('button')) b.onclick = () => { state.settings.weather = b.dataset.v; saveSettings(); newTrack(); };
+  $('awardsBtn').onclick = $('awardsBtn2').onclick = startAwards;
   applySound();
   $('voiceTest').onclick = () => {
     unlockAudio(); const was = caster.enabled; caster.enabled = true;
@@ -410,7 +439,7 @@ function bindLobby() {
   $('startBtn').onclick = () => { unlockAudio(); begin(); };
   $('draftGo').onclick = () => { unlockAudio(); startCountdown(); };
   $('draftMenu').onclick = () => goLobby(false);
-  $('resetTally').onclick = () => { if (confirm('Reset the tally and everyone\'s coins?')) { state.tally = {}; store.save('tally', {}); party.reset(); renderTally(); pushViews(); } };
+  $('resetTally').onclick = () => { if (confirm('Reset the tally and everyone\'s coins?')) { state.tally = {}; store.save('tally', {}); state.raceNo = 0; store.save('raceNo', 0); state.special = null; party.reset(); renderTally(); pushViews(); } };
   $('fullscreen').onclick = () => { unlockAudio(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
   $('nextBtn').onclick = () => leaveResults(true);
   $('menuBtn').onclick = () => leaveResults(false);
@@ -422,11 +451,13 @@ function bindLobby() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'f') $('fullscreen').click();
     if (midnight.active) { if (e.key === 'Escape') midnight.end(); return; }
+    if (awards.active) { if (e.key === 'Escape') awards.end(); else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); awards.step(); } return; }
+    if (cinema.active && e.key === 'Enter') { e.preventDefault(); cinema.skip(); return; }
     if ((e.key === 'Escape' || e.key === 'p' || e.key === ' ') && state.phase !== 'lobby') { e.preventDefault(); setPaused(!state.paused); }
     if (e.key === 'Enter' && state.phase === 'lobby' && !$('startBtn').disabled) $('startBtn').click();
   });
 }
-function applySound() { sfx.set(state.settings.sfx, state.settings.vol); midnight.enabled = state.settings.midnight; }
+function applySound() { sfx.set(state.settings.sfx, state.settings.vol); midnight.enabled = state.settings.midnight; cinema.enabled = state.settings.show; }
 // every track part, tap to ban or bring back
 function renderParts() {
   const box = $('partChips'); box.textContent = '';
@@ -481,7 +512,7 @@ function show(id) {
 
 function entrants() {
   if (betting()) return party.entrants();
-  const list = connectedHumans().filter((p) => !p.out).map((p) => ({ id: p.pid, owner: p.pid, backer: p.name, name: p.name, skin: p.skin, color: skinColor(p.skin), hat: p.hat || 'none', bot: false }));
+  const list = connectedHumans().filter((p) => !p.out).map((p) => ({ id: p.pid, owner: p.pid, backer: p.name, trail: party.peek(p.pid).trail || null, name: p.name, skin: p.skin, color: skinColor(p.skin), hat: p.hat || 'none', bot: false }));
   const taken = new Set(list.map((e) => e.skin));
   const free = SKINS.filter((s) => !taken.has(s.id)).sort(() => Math.random() - 0.5);
   for (let i = 0; i < state.settings.bots; i++) list.push({ id: 'bot' + i, name: BOT_NAMES[i], skin: (free[i] || SKINS[i]).id, hat: Math.random() < 0.5 ? HATS[1 + Math.floor(Math.random() * (HATS.length - 1))].id : 'none', bot: true });
@@ -493,9 +524,15 @@ function begin() {
   if (state.phase !== 'lobby') return;
   if (betting()) startDraft(); else startCountdown();
 }
+// every fifth race has a twist, unless they're switched off
+function planSpecial() {
+  const n = state.raceNo + 1; if (!state.settings.specials || n % EVERY) { state.special = null; return; }
+  if (state.special?.n !== n || (state.special.betting && !betting())) state.special = { ...nextSpecial(betting()), n };
+}
+const flipped = () => state.special?.id === 'flip';
 // betting mode: a fresh track and a fresh draw of sixteen marbles to pick from
 function startDraft() {
-  state.phase = 'draft'; state.draftT = DRAFT_TIME; state.sim = null; draftSig = '';
+  state.phase = 'draft'; state.draftT = DRAFT_TIME; state.sim = null; draftSig = ''; planSpecial();
   party.draw();
   director.setMode('orbit');
   show('draft'); renderDraft(true); pushViews(); sfx.play('pop');
@@ -505,7 +542,9 @@ function startCountdown() {
   $('pauseBtn').classList.remove('hidden');
   const ents = entrants();
   if (ents.length < 2) { state.phase = 'lobby'; return; }
-  state.sim = new RaceSim(state.track, ents, Math.random, { pickups: state.settings.pickups, tilt: state.settings.steer === 'tilt', shop: betting(), boosts: state.settings.boosts });
+  if (!betting()) planSpecial();
+  state.sim = new RaceSim(state.track, ents, Math.random, { pickups: state.settings.pickups, tilt: state.settings.steer === 'tilt', shop: betting(), boosts: state.settings.boosts, flip: flipped(), boostCount: state.special?.id === 'boosts' ? 6 : 0 });
+  cinema.newRace(state.sim, flipped());
   world.setMarbles(ents);
   world.syncMarbles(state.sim.marbles, 0, true);
   state.phase = 'countdown';
@@ -518,11 +557,13 @@ function startCountdown() {
   show('hud');
   $('hudTrack').textContent = THEMES[state.track.theme].name;
   $('hudSection').textContent = 'On the grid';
+  $('hudSpecial').textContent = state.special ? `${state.special.icon} ${state.special.name}` : ''; $('hudSpecial').classList.toggle('hidden', !state.special);
   $('feed').textContent = '';
   caster.line('welcome', { track: THEMES[state.track.theme].name, n: words(ents.length) }, 2, 9);
   caster.line('world_' + state.track.theme, {}, 1.95, 10);
   const tallies = Object.values(state.tally);
-  if (tallies.length) {
+  if (state.special) caster.line('special_' + state.special.id, {}, 2.1, 12);
+  else if (tallies.length) {
     const top = [...tallies].sort((a, b) => b.pts - a.pts)[0];
     const thirsty = [...tallies].sort((a, b) => b.drinks - a.drinks)[0];
     const raceNo = Math.max(...tallies.map((t) => t.races)) + 1;
@@ -549,7 +590,7 @@ function startRace() {
 function finishRace() {
   const sim = state.sim;
   state.phase = 'results';
-  const st = sim.standings();
+  const st = sim.ranking();
   const order = st.map((m) => ({ id: m.owner || m.id, name: m.owner && betting() ? `${m.name} (${nameOf(m.owner)})` : m.owner ? nameOf(m.owner) : m.name, skin: m.skin, bot: !m.owner, time: m.finished ? m.finishTime : null, gap: m.finished ? null : Math.round(sim.track.finishS - m.s) }));
   const humansOrder = order.filter((o) => !o.bot);
   const N = humansOrder.length;
@@ -557,10 +598,17 @@ function finishRace() {
   if (N >= 2) {
     picks.push({ kind: 'drink', by: humansOrder[0].id, target: null });
     if (N >= 3) picks.push({ kind: 'sip', by: humansOrder[1].id, target: null });
-    fixed.push({ kind: 'drink', id: humansOrder[N - 1].id, why: 'Last place' });
-    if (N >= 3) fixed.push({ kind: 'sip', id: humansOrder[N - 2].id, why: 'Second last' });
+    fixed.push({ kind: 'drink', id: humansOrder[N - 1].id, why: flipped() ? 'First home' : 'Last place' });
+    if (N >= 3) fixed.push({ kind: 'sip', id: humansOrder[N - 2].id, why: flipped() ? 'Second home' : 'Second last' });
   }
   state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now(), openIn: betting() && N >= 3 ? BRIBE_TIME : 0, nextIn: NEXT_RACE[state.settings.mode], paid: betting() ? party.settle(st) : null };
+  // side bets, and the golden marble if there is one
+  if (betting()) {
+    state.results.golden = state.special?.id === 'golden' ? party.golden(st) : null; state.results.bets = party.settleBets(st[0]?.id, N >= 2 ? humansOrder[N - 1].id : null);
+    if (state.results.golden) setTimeout(() => caster.line('goldenIs', { a: state.results?.golden?.name || '', who: state.results?.golden?.who || '' }, 2.7, 9), 600);
+    if (state.results.bets[0]?.n >= 100) setTimeout(() => caster.line('sidebet', { who: state.results?.bets?.[0]?.who || '' }, 2.2, 14), 900);
+  }
+  state.raceNo++; store.save('raceNo', state.raceNo);
   // points & podium tally (humans only)
   order.forEach((o, i) => {
     if (o.bot) return;
@@ -571,6 +619,8 @@ function finishRace() {
     if (i < 3) t.podiums++;
   });
   if (N >= 2) state.tally[humansOrder[N - 1].id].lasts++;
+  // beating every other player counts towards the special skins
+  if (N >= 2) { const w = humansOrder[0].id, t = state.tally[w]; t.crowns = (t.crowns || 0) + 1; const u = UNLOCKS.find((s) => s.need === t.crowns); if (u) { sendTo(w, { t: 'note', text: `🔓 New skin unlocked: ${u.name}. Find it when you design your marble.`, kind: 'good' }); feedLine(`🔓 ${nameOf(w)} unlocked the ${u.name} skin`); } }
   sfx.race(0, 0.5);
   for (const p of state.players.values()) p.ready = false;
   if (betting()) party.raceOver();
@@ -579,9 +629,10 @@ function finishRace() {
   director.setMode('results');
   show('results');
   renderResults();
+  cinema.begin(st.map((m) => ({ id: m.id, name: m.name, backer: betting() ? m.backer : null })));
   pushViews();
-  sfx.play('fanfare');
-  if (humansOrder.length >= 2) caster.line('lastHome', { a: nameOf(humansOrder[humansOrder.length - 1].id) }, 2.5, 8);
+  if (!cinema.active) sfx.play('fanfare');
+  if (humansOrder.length >= 2 && !flipped()) caster.line('lastHome', { a: nameOf(humansOrder[humansOrder.length - 1].id) }, 2.5, 8);
 }
 
 // settle one pick, and any bribes riding on it
@@ -642,7 +693,7 @@ function goLobby(autoStart) {
   state.phase = 'lobby';
   state.results = null; state.sim = null;
   if (betting()) party.refund();
-  caster.stop();
+  caster.stop(); cinema.clear();
   world.clearMarbles();
   $('countdown').textContent = '';
   if (!autoStart) for (const p of state.players.values()) p.ready = false;
@@ -675,7 +726,7 @@ function exitToMenu() {
 function restartRace() {
   state.paused = false;
   $('pauseMenu').classList.add('hidden');
-  caster.stop();
+  caster.stop(); cinema.clear();
   world.clearMarbles();
   state.phase = betting() ? 'draft' : 'lobby';
   startCountdown();
@@ -696,7 +747,7 @@ function renderResults() {
   const list = $('resList'); list.textContent = '';
   list.classList.toggle('compact', R.order.length > 12);
   const medals = ['🥇', '🥈', '🥉'];
-  const winT = R.order[0]?.time;
+  const winT = R.order[0]?.time, flip = flipped();
   R.order.forEach((o, i) => {
     const d = document.createElement('div');
     d.className = 'rrow' + (i === 0 ? ' first' : '') + (o.bot ? ' bot' : '');
@@ -704,11 +755,14 @@ function renderResults() {
     d.querySelector('.p').textContent = medals[i] || i + 1;
     d.querySelector('img').src = skinPreview(o.skin, 64);
     d.querySelector('.nm').textContent = o.name + (o.bot && !betting() ? ' (CPU)' : '');
-    d.querySelector('.t').textContent = o.time == null ? `DNF · ${o.gap} m to go` : i === 0 ? fmtTime(o.time) : `+${(o.time - winT).toFixed(2)}s`;
+    d.querySelector('.t').textContent = o.time == null ? `DNF · ${o.gap} m to go` : i === 0 || flip ? fmtTime(o.time) : `+${(o.time - winT).toFixed(2)}s`;
     d.querySelector('.pts').textContent = o.bot ? '' : [POINTS[i] ? `+${POINTS[i]} pts` : '', R.paid?.[o.id] ? `+${R.paid[o.id]} 🪙` : ''].filter(Boolean).join('  ');
     list.appendChild(d);
   });
   $('resTitle').textContent = R.order[0] ? `${R.order[0].name} wins!` : 'Results';
+  const ex = $('resExtra'); ex.textContent = ''; const line = (t) => { const d = document.createElement('div'); d.textContent = t; ex.appendChild(d); };
+  if (state.special) line(`${state.special.icon} ${state.special.name}${R.golden ? `: it was ${R.golden.name}! ${R.golden.who} gets ${R.golden.n} 🪙` : ''}`);
+  for (const b of (R.bets || []).slice(0, 4)) line(`🔮 ${b.who} had ${b.text}: ${b.n} 🪙`);
 
   const cons = $('cons'); cons.textContent = '';
   if (R.humans.length < 2) {
@@ -744,7 +798,7 @@ function renderResults() {
     c.innerHTML = `<div class="who"><img alt=""><span></span></div><div class="what"></div>`;
     c.querySelector('img').src = skinPreview(skinOf(f.id), 64);
     c.querySelector('.who span').textContent = nameOf(f.id);
-    c.querySelector('.what').textContent = `${f.why} — takes ${f.kind === 'drink' ? 'a drink 🍺' : 'a sip 🥃'}`;
+    c.querySelector('.what').textContent = `${f.why}: takes ${f.kind === 'drink' ? 'a drink 🍺' : 'a sip 🥃'}`;
     cons.appendChild(c);
   }
   if (R.done && Object.keys(R.damage).length) {
@@ -761,7 +815,7 @@ function renderResults() {
     }
     cons.appendChild(wrap);
   }
-  $('nextNote').textContent = !R.done ? 'Waiting for picks… (leaving now picks at random)' : state.settings.auto ? `Next race in ${Math.max(0, Math.ceil(R.nextIn))}s. Press P to hold it.` : 'or everyone taps "Ready" on their phone';
+  $('nextNote').textContent = !R.done ? 'Waiting for picks… (leaving now picks at random)' : state.settings.auto ? `${state.settings.specials && (state.raceNo + 1) % EVERY === 0 ? '✨ Special race' : 'Next race'} in ${Math.max(0, Math.ceil(R.nextIn))}s. Press P to hold it.` : 'or everyone taps "Ready" on their phone';
 }
 
 // ---------------- race HUD ----------------
@@ -785,8 +839,8 @@ function handleEvents() {
   const ownerOf = (id) => sim.marbles.find((m) => m.id === id)?.owner || null;
   for (const e of sim.events.splice(0)) {
     const isHuman = (id) => { const m = sim.marbles.find((x) => x.id === id); return m && !m.bot; };
-    if (e.type === 'lead') { caster.line(isHuman(e.id) && isHuman(e.prev) ? 'leadHuman' : 'lead', { a: name(e.id), b: name(e.prev) }, 2, 3); if (!rateLimited('lead', 2.5)) feedLine(`🔥 ${name(e.id)} takes the lead!`); }
-    else if (e.type === 'last') { if (isHuman(e.id)) caster.line(isHuman(e.prev) ? 'escape' : 'last', { a: name(e.id), b: name(e.prev) }, 1.8, 4); if (!rateLimited('last', 6)) feedLine(`🍺 ${name(e.id)} drops to last…`); }
+    if (e.type === 'lead') { if (flipped()) { caster.line('flipLead', { a: name(e.id) }, 1.6, 3); continue; } if (state.raceTime > 5) cinema.note(progress(sim.standings()[0]) > sim.track.finishS * 0.8 ? 7 : isHuman(e.id) && isHuman(e.prev) ? 5 : 3, e.id, `${name(e.id)} takes the lead`, 'lead'); caster.line(isHuman(e.id) && isHuman(e.prev) ? 'leadHuman' : 'lead', { a: name(e.id), b: name(e.prev) }, 2, 3); if (!rateLimited('lead', 2.5)) feedLine(`🔥 ${name(e.id)} takes the lead!`); }
+    else if (e.type === 'last') { if (flipped()) continue; if (isHuman(e.id)) caster.line(isHuman(e.prev) ? 'escape' : 'last', { a: name(e.id), b: name(e.prev) }, 1.8, 4); if (!rateLimited('last', 6)) feedLine(`🍺 ${name(e.id)} drops to last…`); }
     else if (e.type === 'hop') { sfx.play('boing'); }
     else if (e.type === 'jump') { sfx.play('whoosh'); caster.line('jump', { a: name(e.id) }, 0.8, 2.5); if (!rateLimited('jump', 8)) feedLine(`🚀 ${name(e.id)} catches big air!`); }
     else if (e.type === 'boost') { sfx.play('boost'); if (isHuman(e.id)) caster.line('boost', { a: name(e.id) }, 0.7, 2.5); if (!rateLimited('boost' + e.id, 1)) feedLine(`⚡ ${name(e.id)} hits the boost!`); }
@@ -804,6 +858,9 @@ function handleEvents() {
       const at = world.marblePos(e.id);
       if (at) world.puff(at, P.color, 14, 1);
       for (const t of e.targets) { const tp = world.marblePos(t); if (tp) world.puff(tp, P.color, 10, 0.9); }
+      const by = ownerOf(e.id), tn = e.targets.length === 1 ? name(e.targets[0]) : `${e.targets.length} marbles`; if (by && e.targets.length && e.power !== 'missile' && betting()) party.hit(by);
+      const S = { crown: [9.5, `${name(e.id)} steals the crown from ${tn}`], lightning: [8, `Lightning hits ${tn}`], reel: [8, `${name(e.id)} reels in ${tn}`], swap: [7, `${name(e.id)} swaps with ${tn}`], bonk: [6.5, `${name(e.id)} bonks ${tn}`], rocket: [7, `${name(e.id)} takes the rocket`], shock: [5.5, `${name(e.id)} sets off a shockwave`], giant: [5.5, `${name(e.id)} goes giant`], freeze: [5, `${tn} is frozen solid`], glue: [5, `${tn} is glued to the track`], anchor: [5, `${tn} drags an anchor`] }[e.power];
+      if (S && (e.targets.length || ['rocket', 'giant'].includes(e.power))) cinema.note(S[0], ['rocket', 'giant', 'reel', 'crown', 'shock'].includes(e.power) ? e.id : e.targets[0], S[1], e.power);
       if (e.power === 'missile') { const o = ownerOf(e.targets[0]); if (o) sendTo(o, { t: 'note', text: '🧨 Missile locked on to you! Jump as it arrives.', kind: 'bad' }); }
       const who = e.targets.length === 1 ? ` on ${name(e.targets[0])}` : '';
       caster.power(e.power, { a: name(e.id), t: e.targets.length === 1 ? name(e.targets[0]) : 'everyone', miss: e.miss }, isHuman(e.id) ? 1.8 : 1.2);
@@ -816,19 +873,19 @@ function handleEvents() {
     }
     else if (e.type === 'tramp') { sfx.play('boing'); caster.line('tramp', { a: name(e.id) }, 0.8, 2.5); }
     // party parts
-    else if (e.type === 'pipe') { sfx.play(e.kind === 'back' ? 'ooh' : 'whoosh'); const k = { fast: 'pipeFast', slow: 'pipeSlow', back: 'pipeBack' }[e.kind]; caster.line(k, { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('pipe', 4)) feedLine({ fast: `❓ ${name(e.id)} got the FAST pipe!`, slow: `❓ ${name(e.id)} is in the slow pipe…`, back: `❓ ${name(e.id)} is going BACKWARDS!` }[e.kind]); }
+    else if (e.type === 'pipe') { if (e.kind === 'back') cinema.note(5, e.id, `${name(e.id)} comes out the wrong end`, 'pipe'); sfx.play(e.kind === 'back' ? 'ooh' : 'whoosh'); const k = { fast: 'pipeFast', slow: 'pipeSlow', back: 'pipeBack' }[e.kind]; caster.line(k, { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('pipe', 4)) feedLine({ fast: `❓ ${name(e.id)} got the FAST pipe!`, slow: `❓ ${name(e.id)} is in the slow pipe…`, back: `❓ ${name(e.id)} is going BACKWARDS!` }[e.kind]); }
     else if (e.type === 'cannon') { sfx.play('boom'); const at = world.marblePos(e.id); if (at) world.puff(at, '#e8e8e8', 12, 1.5); caster.line('cannon', { a: name(e.id) }, 1, 2.5); }
-    else if (e.type === 'squash') { sfx.play('stomp'); world.shake(0.18); caster.line('squash', { a: name(e.id) }, isHuman(e.id) ? 1.8 : 0.9, 2.5); if (isHuman(e.id) || !rateLimited('squash', 5)) feedLine(`🥞 ${name(e.id)} is flattened!`); }
+    else if (e.type === 'squash') { cinema.note(4.6, e.id, `${name(e.id)} gets flattened`, 'squash'); sfx.play('stomp'); world.shake(0.18); caster.line('squash', { a: name(e.id) }, isHuman(e.id) ? 1.8 : 0.9, 2.5); if (isHuman(e.id) || !rateLimited('squash', 5)) feedLine(`🥞 ${name(e.id)} is flattened!`); }
     else if (e.type === 'cuplaunch') sfx.play('whoosh');
     else if (e.type === 'cup') {
-      sfx.play('plop'); const at = world.marblePos(e.id); if (at) world.puff(at, '#f2c14e', 10, 0.9);
+      cinema.note(4.2, e.id, `${name(e.id)} lands in a cup`, 'cup'); sfx.play('plop'); const at = world.marblePos(e.id); if (at) world.puff(at, '#f2c14e', 10, 0.9);
       const m = sim.marbles.find((x) => x.id === e.id);
       if (m?.owner) { // plop: that's a sip for whoever is on this marble
         ensureTally(m.owner).sips++; saveTally(); sendTo(m.owner, { t: 'note', text: `🥤 ${m.name} landed in a cup. Take a sip!`, kind: 'drink' });
         feedLine(`🥤 ${nameOf(m.owner)} lands in a cup. Sip!`); caster.line('cup', { a: name(e.id) }, 2, 3.5);
       }
     }
-    else if (e.type === 'fall') { sfx.play('whoosh'); caster.line('fall', { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('fall', 5)) feedLine(`🕳️ ${name(e.id)} falls down a trapdoor!`); }
+    else if (e.type === 'fall') { cinema.note(4.6, e.id, `${name(e.id)} falls through the trapdoor`, 'fall'); sfx.play('whoosh'); caster.line('fall', { a: name(e.id) }, isHuman(e.id) ? 1.7 : 0.8, 3); if (isHuman(e.id) || !rateLimited('fall', 5)) feedLine(`🕳️ ${name(e.id)} falls down a trapdoor!`); }
     else if (e.type === 'popup') sfx.play('pop');
     else if (e.type === 'domino') sfx.play('stomp');
     else if (e.type === 'coin') { const o = ownerOf(e.id); if (o) { sfx.play('coin'); if (betting()) party.trackCoins(o, COIN_WORTH); } }
@@ -837,14 +894,14 @@ function handleEvents() {
       if (o && betting()) { const n = party.trackCoins(o, e.good ? LUCKY : -UNLUCKY); sendTo(o, { t: 'note', text: e.good ? `🍀 Lucky gate! +${n} coins` : `💸 Wrong gate. ${n} coins`, kind: e.good ? 'good' : 'bad' }); feedLine(e.good ? `🍀 ${nameOf(o)} picks the lucky gate: +${n} 🪙` : `💸 ${nameOf(o)} picks the wrong gate`); }
     }
     else if (e.type === 'bolt') { if (sim.marbles.some((m) => Math.abs(m.s - e.s) < 40)) sfx.play('thunder'); }
-    else if (e.type === 'zap') { caster.line('zap', { a: name(e.id) }, isHuman(e.id) ? 1.6 : 0.8, 2.5); if (isHuman(e.id)) feedLine(`⚡ ${name(e.id)} is struck by lightning!`); }
+    else if (e.type === 'zap') { cinema.note(4.4, e.id, `${name(e.id)} is struck by lightning`, 'zap'); caster.line('zap', { a: name(e.id) }, isHuman(e.id) ? 1.6 : 0.8, 2.5); if (isHuman(e.id)) feedLine(`⚡ ${name(e.id)} is struck by lightning!`); }
     else if (e.type === 'slip') { sfx.play('slip'); caster.line('slip', { a: name(e.id) }, isHuman(e.id) ? 1.4 : 0.7, 2.5); if (isHuman(e.id) && !rateLimited('slip' + e.id, 4)) feedLine(`🍌 ${name(e.id)} spins out!`); }
     else if (e.type === 'boom') {
       if (!e.miss) world.shake(0.35); sfx.play('boom'); world.puffAt(e.s, e.u, 0.8, e.miss ? '#c9c9c9' : '#ff8a2e', 26, 1.7);
-      if (e.id) { caster.line('missileHit', { a: name(e.id) }, 2, 3); feedLine(`🧨 Direct hit on ${name(e.id)}!`); }
-      else if (e.dodged) { caster.line('missileMiss', { a: name(e.dodged) }, 2, 3); feedLine(`🧨 ${name(e.dodged)} dodges the missile!`); }
+      if (e.id) { cinema.note(10, e.id, `Direct hit on ${name(e.id)}`, 'missile'); const by = ownerOf(e.by); if (by && betting()) party.hit(by); caster.line('missileHit', { a: name(e.id) }, 2, 3); feedLine(`🧨 Direct hit on ${name(e.id)}!`); }
+      else if (e.dodged) { cinema.note(9.5, e.dodged, `${name(e.dodged)} jumps the missile`, 'dodge'); caster.line('missileMiss', { a: name(e.dodged) }, 2, 3); feedLine(`🧨 ${name(e.dodged)} dodges the missile!`); }
     }
-    else if (e.type === 'mirror') { sfx.play('shield'); caster.line('mirrored', { a: name(e.id), b: name(e.by) }, 2.1, 3.5); feedLine(`🪞 ${name(e.id)} bounces it back at ${name(e.by)}!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#e9f3ff', 14, 1.2); }
+    else if (e.type === 'mirror') { cinema.note(9, e.by, `${name(e.id)} sends it back to ${name(e.by)}`, 'mirror'); sfx.play('shield'); caster.line('mirrored', { a: name(e.id), b: name(e.by) }, 2.1, 3.5); feedLine(`🪞 ${name(e.id)} bounces it back at ${name(e.by)}!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#e9f3ff', 14, 1.2); }
     else if (e.type === 'slung') { sfx.play('boost'); }
     else if (e.type === 'oiled') { sfx.play('slip'); if (isHuman(e.id)) { caster.line('oiled', { a: name(e.id) }, 1.4, 2.5); if (!rateLimited('oil' + e.id, 4)) feedLine(`🛢️ ${name(e.id)} hits the oil!`); } }
     else if (e.type === 'splash') { sfx.play('splash'); const at = world.marblePos(e.id); if (at) world.puff(at, '#bfe9ff', 9, 1); caster.line('splash', { a: name(e.id) }, 0.7, 2.5); }
@@ -853,11 +910,13 @@ function handleEvents() {
     else if (e.type === 'drain') sfx.play('plop');
     else if (e.type === 'spin') sfx.play('scratch');
     else if (e.type === 'fling') { sfx.play('scratch'); caster.line('fling', { a: name(e.id) }, 0.9, 2.5); }
-    else if (e.type === 'wreck') { sfx.play('clang'); caster.line('wreck', { a: name(e.id) }, isHuman(e.id) ? 1.5 : 0.8, 2.5); if (isHuman(e.id) && !rateLimited('wreck' + e.id, 3)) feedLine(`💥 ${name(e.id)} meets the wrecking ball`); }
+    else if (e.type === 'wreck') { cinema.note(4.8, e.id, `${name(e.id)} meets the wrecking ball`, 'wreck'); sfx.play('clang'); caster.line('wreck', { a: name(e.id) }, isHuman(e.id) ? 1.5 : 0.8, 2.5); if (isHuman(e.id) && !rateLimited('wreck' + e.id, 3)) feedLine(`💥 ${name(e.id)} meets the wrecking ball`); }
     else if (e.type === 'geyser') { sfx.play('steam'); caster.line('geyser', { a: name(e.id) }, 0.7, 2.5); }
     else if (e.type === 'blocked' && !rateLimited('blk', 2)) {
       sfx.play('shield'); caster.line('blocked', { a: name(e.id) }, 1.9, 2.5); feedLine(`🛡️ ${name(e.id)}'s shield blocked it!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#3de1ff', 10, 1); }
     else if (e.type === 'finish') {
+      if (e.place === 1) cinema.crossed();
+      if (flipped()) { if (e.place === 1) { caster.line('flipFirst', { a: name(e.id) }, 4, 5); state.winnerTime = state.raceTime; feedLine(`🙃 ${name(e.id)} is home first. Bad luck!`); } sfx.play('tick'); continue; }
       if (e.place === 1) caster.line('win', { a: name(e.id), track: THEMES[sim.track.theme].name }, 4, 5);
       else if (e.place === 2) {
         const w = sim.marbles.find((m) => m.place === 1), me = sim.marbles.find((m) => m.id === e.id);
@@ -874,14 +933,14 @@ function handleEvents() {
 
 function renderStandings() {
   const sim = state.sim; if (!sim) return;
-  const st = sim.standings();
+  const st = sim.ranking(), flip = flipped();
   const box = $('hudStandings');
   const leaderS = st[0].finished ? sim.track.finishS : st[0].s;
   const humanIdx = st.map((m, i) => (!m.bot ? i : -1)).filter((i) => i >= 0);
   const lastTwo = new Set(humanIdx.length >= 2 ? humanIdx.slice(-2) : []);
   let html = '';
   st.forEach((m, i) => {
-    const gap = m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - st[0].finishTime).toFixed(1) + 's') : i === 0 ? `${Math.max(0, Math.round(sim.track.finishS - m.s))} m` : `−${Math.round(leaderS - m.s)} m`;
+    const gap = flip ? (m.finished ? fmtTime(m.finishTime) : `${Math.max(0, Math.round(sim.track.finishS - m.s))} m`) : m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - st[0].finishTime).toFixed(1) + 's') : i === 0 ? `${Math.max(0, Math.round(sim.track.finishS - m.s))} m` : `−${Math.round(leaderS - m.s)} m`;
     const cls = ['row', i === 0 ? 'p1' : '', m.finished ? 'fin' : '', m.bot ? 'bot' : '', !m.finished && lastTwo.has(i) && state.phase === 'race' ? 'lastzone' : ''].join(' ');
     html += `<div class="${cls}"><div class="pos">${i + 1}</div><img src="${skinPreview(m.skin, 48)}" alt=""><div class="nm">${esc(m.name)}${m.backer && betting() ? ` <i>${esc(m.backer)}</i>` : ''}</div><div class="gap">${gap}</div></div>`;
   });
@@ -897,7 +956,7 @@ function renderStandings() {
     img.style.left = `calc(14px + (100% - 28px) * ${Math.min(1, m.s / sim.track.finishS).toFixed(4)})`;
   }
   $('hudTimer').textContent = fmtTime(state.raceTime);
-  const lead = st.find((m) => !m.finished) || st[0];
+  const lead = sim.standings().find((m) => !m.finished) || st[0];
   const sec = sectionAt(sim.track, lead.s);
   if (state.phase === 'race') $('hudSection').textContent = sec.mod === 'bend' ? '' : sec.label;
 }
@@ -907,7 +966,7 @@ function fmtTime(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}
 
 // distance calls, the home straight and comebacks
 function raceCalls() {
-  const sim = state.sim;
+  const sim = state.sim; if (flipped()) return;
   const st = sim.standings();
   const lead = st.find((m) => !m.finished);
   if (!lead) return;
@@ -1046,7 +1105,8 @@ function renderDraft(force) {
   $('draftTimer').textContent = Math.max(0, Math.ceil(state.draftT));
   $('draftTimer').classList.toggle('hurry', state.draftT < 8);
   if (!force) return;
-  $('draftTrack').textContent = THEMES[state.track.theme].name;
+  $('draftTrack').textContent = THEMES[state.track.theme].name + (state.weather === 'clear' ? '' : `  ${WEATHER[state.weather].icon} ${WEATHER[state.weather].name}`);
+  const sp = $('draftSpecial'); sp.classList.toggle('hidden', !state.special); if (state.special) { sp.children[0].textContent = state.special.icon; sp.children[1].textContent = state.special.name; sp.children[2].textContent = state.special.desc; }
   const grid = $('draftGrid'); grid.textContent = ''; grid.classList.toggle('many', party.field.length > 16);
   for (const f of party.field) {
     const c = party.marbleCard(f), pid = party.picks.get(f.id), d = document.createElement('div');
@@ -1093,8 +1153,8 @@ function renderCarousel(dt) {
 const TIME_SCALE = Number(new URLSearchParams(location.search).get('speed')) || 1; // testing aid
 function frame(now) {
   const realDt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-  midnight.tick();
-  const dt = state.paused || midnight.active ? 0 : realDt * TIME_SCALE;
+  midnight.tick(); if (!midnight.active) awards.tick(realDt);
+  const dt = state.paused || midnight.active || awards.active ? 0 : realDt * TIME_SCALE;
   const sim = state.sim;
 
   if (state.phase === 'draft') {
@@ -1117,8 +1177,9 @@ function frame(now) {
     if (state.countdownT <= 0) startRace();
   }
   if (state.phase === 'race') {
-    state.raceTime += dt;
-    sim.update(dt, state.settings.boosts);
+    const rdt = dt * cinema.speed(sim, dt); // slow motion when it's close at the line
+    state.raceTime += rdt;
+    sim.update(rdt, state.settings.boosts); cinema.record();
     handleEvents();
     raceCalls();
     // colour commentary when it's been quiet for a while
@@ -1138,7 +1199,7 @@ function frame(now) {
     if (posT > 0.1) { posT = 0; broadcastPositions(); }
   }
   if (state.phase === 'finishing') {
-    sim.update(dt, false);
+    sim.update(dt, false); cinema.record(); if (cinema.photo && !cinema.photo.done) cinema.speed(sim, dt);
     state.finishT -= dt;
     if (state.finishT <= 0) finishRace();
   }
@@ -1148,7 +1209,8 @@ function frame(now) {
     sim?.update(dt, false);
     resT += dt;
     const R = state.results;
-    if (R.openIn > 0) { R.openIn -= dt; if (R.openIn <= 0) { renderResults(); pushViews(); } }
+    // the last few seconds of bribing wait for the show to finish
+    if (R.openIn > 0) { if (!cinema.active || R.openIn > 5) R.openIn -= dt; if (R.openIn <= 0) { renderResults(); pushViews(); } }
     if (resT > 1) {
       resT = 0;
       if (!R.done && (performance.now() - R.startedAt) / 1000 > PICK_TIMEOUT) {
@@ -1164,18 +1226,20 @@ function frame(now) {
       pushViews();
       renderResults();
     }
-    if (R.done && state.settings.auto) { R.nextIn -= dt; if (R.nextIn <= 0) nextRace(); }
+    if (R.done && state.settings.auto && !cinema.active) { R.nextIn -= dt; if (R.nextIn <= 0) nextRace(); }
   }
 
+  cinema.update(dt); sfx.rain(state.weather === 'rain' && !state.paused && ['draft', 'countdown', 'race', 'finishing', 'results'].includes(state.phase));
   const racingNow = state.sim === sim && sim && state.phase !== 'lobby' && state.phase !== 'draft';
-  if (racingNow) world.syncMarbles(sim.marbles, dt, state.phase !== 'results');
-  world.animate(now / 1000, racingNow && sim.started, state.raceTime, racingNow ? sim.t : now / 1000);
-  world.syncFans(now / 1000, racingNow && sim.started ? sim.marbles.filter((m) => !m.finished).map((m) => m.s) : null);
+  const rp = racingNow ? cinema.replay : null, seen = rp || sim; // a replay draws the race as it was
+  if (racingNow) world.syncMarbles(seen.marbles, rp ? dt * 0.8 : dt, state.phase !== 'results' || !!rp);
+  world.animate(now / 1000, racingNow && sim.started, state.raceTime, racingNow ? seen.t : now / 1000);
+  world.syncFans(now / 1000, racingNow && sim.started ? seen.marbles.filter((m) => !m.finished).map((m) => m.s) : null);
   const inRace = racingNow;
-  world.syncPickups(inRace ? sim.pickups : null, inRace ? sim.t : 0, now / 1000, realDt, state.settings.pickups);
-  if (inRace) world.syncTempZones(sim.tempZones);
-  world.syncFx(inRace ? sim : null);
-  world.syncPeels(inRace ? sim.peels : state.track?.peels.map((p, i) => ({ ...p, id: 't' + i, back: 0 })), inRace ? sim.t : 0);
+  world.syncPickups(inRace ? seen.pickups : null, inRace ? seen.t : 0, now / 1000, realDt, state.settings.pickups);
+  if (inRace) world.syncTempZones(seen.tempZones);
+  world.syncFx(inRace ? seen : null);
+  world.syncPeels(inRace ? seen.peels : state.track?.peels.map((p, i) => ({ ...p, id: 't' + i, back: 0 })), inRace ? seen.t : 0);
   director.style = state.settings.camera;
   // with lots of players the standings move into a sidebar beside the split screen
   const side = ['race', 'finishing'].includes(state.phase) ? director.sidebar : 0;
@@ -1191,7 +1255,7 @@ function frame(now) {
     cap.textContent = director.caption;
     cap.classList.toggle('hidden', !director.caption);
   }
-  world.render(realDt);
+  world.render(realDt); cinema.afterRender();
   requestAnimationFrame(frame);
 }
 
@@ -1206,4 +1270,4 @@ net.start();
 requestAnimationFrame(frame);
 
 // handy for testing from the browser console
-window.mm = { state, startCountdown, begin, newTrack, world, director, net, party, midnight, sfx };
+window.mm = { state, startCountdown, begin, newTrack, world, director, net, party, midnight, sfx, cinema, awards, finishRace, handleEvents };

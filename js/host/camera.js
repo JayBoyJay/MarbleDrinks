@@ -60,6 +60,9 @@ export class Director {
     this.sidebar = 0;
     this.playerCams = new Map();
     this.carousel = null; this.carT = 0;
+    this.photo = null;  // slow-mo at the line
+    this.replay = null; // { m, side }: the marble an action replay is following
+    this.podium = null; // set by the show: where to stand for the trophies
   }
 
   P(s, u, h) { worldPos(this.world.track, s, u, h, this.tmp); return v(this.tmp); }
@@ -71,8 +74,18 @@ export class Director {
     const tr = this.world.track;
     if (!tr) return;
     let pos, look, k = 1 - Math.exp(-dt * 3.5);
+    const close = this.photo || this.replay || this.podium; if (close !== this.wasClose) { this.wasClose = close; if (!this.replay || !this.wasReplay) this.cut = true; this.wasReplay = !!this.replay; if (!close) this.paneCut = true; }
 
-    if (this.mode === 'orbit') {
+    if (this.photo) {
+      // low by the line, looking back at whoever is coming
+      const f = frameAt(tr, tr.finishS), side = this.photo.side; pos = this.P(tr.finishS + 3.4, side * f.hw * 0.62, 1.5); look = this.P(tr.finishS - 1.1, -side * f.hw * 0.08, 0.45); k = 1; this.caption = '';
+    } else if (this.replay) {
+      // in front of the marble, looking back at it
+      const m = this.replay.m, s = Math.max(1, Math.min(tr.length - 8, m.s)), f = frameAt(tr, s + 6), jump = this.lastRS != null && Math.abs(s - this.lastRS) > 5; this.lastRS = s; if (jump) this.cut = true;
+      pos = this.P(s + 6.4, this.replay.side * Math.min(f.hw * 0.55, 2.3), 2.5 + Math.min(3, m.h * 0.5)); look = this.P(s - 0.6, m.u * 0.75, 0.5 + m.h * 0.7); k = 1 - Math.exp(-dt * 9); this.caption = '';
+    } else if (this.podium) {
+      ({ pos, look } = this.podium.camera()); this.caption = '';
+    } else if (this.mode === 'orbit') {
       const b = this.world.bounds, c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
       const r = Math.max(size.x, size.z) * 0.75 + 30;
       const a = this.t * 0.06;
@@ -252,11 +265,11 @@ export class Director {
   // ---------------- the leaders, with a carousel of marble cams on top ----------------
   updateCarousel(dt, sim) {
     const W = window.innerWidth, H = window.innerHeight, TOP = 0.25;
-    const st = sim.standings(), place = new Map(st.map((m, i) => [m.id, i + 1]));
-    // main view: whoever is fighting for the lead
+    const st = sim.ranking(), place = new Map(st.map((m, i) => [m.id, i + 1]));
+    // main view: whoever is fighting for the lead (or for last, when last place wins)
     let racing = st.filter((m) => !m.finished); if (!racing.length) racing = st.slice(-3);
     const lead = progress(racing[0]);
-    const top = racing.slice(0, 6).filter((m, i) => i < 2 ? lead - progress(m) < 30 : lead - progress(m) < 16);
+    const top = racing.slice(0, 6).filter((m, i) => Math.abs(lead - progress(m)) < (i < 2 ? 30 : 16));
     const mainRect = { x: 0, y: TOP, w: 1, h: 1 - TOP }, aspect = W / (H * (1 - TOP));
     const mc = (this.mainCam ||= { cam: new THREE.PerspectiveCamera(55, 1, 0.1, 900), pos: new THREE.Vector3(), look: new THREE.Vector3() });
     const { pos, look } = this.frameGroup(top, sim, aspect);
@@ -307,7 +320,7 @@ export class Director {
     const AW = W - this.sidebar, AH = H;
     const { cols, rows } = bestGrid(n, AW, AH);
     const cw = AW / cols, ch = AH / rows;
-    const st = sim.standings();
+    const st = sim.ranking();
     const place = new Map(st.map((m, i) => [m.id, i + 1]));
     const racingHumans = st.filter((m) => !m.bot && !m.finished);
     const lastHuman = racingHumans.length > 1 ? racingHumans[racingHumans.length - 1] : null;

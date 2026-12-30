@@ -82,6 +82,19 @@ export const PRICES = {
   spring: 30, banana: 35, wind: 35, grip: 35, shrink: 35, oil: 40, shield: 40, slip: 45, bubble: 45, sandbomb: 45, magnet: 50, ghost: 50, shock: 50, glue: 55, turbo: 60, bonk: 70, scramble: 90,
   freeze: 75, anchor: 80, mirror: 90, missile: 140, giant: 120, swap: 130, star: 150, lightning: 150, timestop: 170, reel: 180, rocket: 190, crown: 240,
 };
+// Trails for the marble you're backing. Buy one once and it's yours for the night.
+export const TRAILS = {
+  sparks:   { name: 'Sparks',   icon: '✨', color: '#ffb02e', price: 60 },
+  bubbles:  { name: 'Bubbles',  icon: '🫧', color: '#6fd3ff', price: 60 },
+  stars:    { name: 'Stardust', icon: '🌟', color: '#ff8fd0', price: 90 },
+  confetti: { name: 'Confetti', icon: '🎊', color: '#5cff9d', price: 90 },
+  fire:     { name: 'Fire',     icon: '🔥', color: '#ff5a1f', price: 120 },
+  rainbow:  { name: 'Rainbow',  icon: '🌈', color: '#b06bff', price: 160 },
+};
+// What you can send floating up the TV.
+export const REACTIONS = ['😂', '🔥', '😱', '👏', '🍺', '💀', '🎉'];
+// Side bets: stakes on offer, and the most one bet can pay.
+export const BET = { stakes: [10, 25, 50], max: 500, slips: 4 };
 // Coins for one passed mini-game, before the loyalty multiplier.
 export const GAME_PAY = 10;
 // Sticking with the same marble race after race: 1st, 2nd, 3rd… race in a row.

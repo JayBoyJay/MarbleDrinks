@@ -8,6 +8,7 @@ import { buildFeatures, animateFeatures, buildSky, buildThemeDecor, buildFans } 
 import { buildParts, animateParts, placePeel, placeSlick, makeMissile, makeAnchor } from './parts.js';
 import { buildMapDecor } from './maps.js';
 import { makeHat, animateHat } from './hats3d.js';
+import { Trails, Weather, dress } from './fx.js';
 
 export class World {
   constructor(canvas) {
@@ -53,6 +54,8 @@ export class World {
     this.pickupObjs = [];
     this.tempZoneMeshes = new Map();
     this.scene.add(this.sparks.points);
+    this.trails = new Trails(this.scene); this.weather = new Weather(this.scene);
+    this.offStage = null; // marbles on the podium are placed by the show, not the race
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -64,11 +67,11 @@ export class World {
   }
 
   // ---------------- track ----------------
-  buildTrack(track) {
+  buildTrack(track, weather = 'clear') {
     if (this.trackGroup) { disposeGroup(this.trackGroup); this.scene.remove(this.trackGroup); }
     this.clearMarbles();
-    const T = track.themeData;
-    this.track = track;
+    const T = dress(track.themeData, weather);
+    this.track = track; this.weather.set(weather); this.trails.clear();
     const g = this.trackGroup = new THREE.Group();
     this.scene.add(g);
 
@@ -79,6 +82,7 @@ export class World {
     this.sun.color.set(T.sun);
     this.sun.intensity = T.sunI ?? (track.theme === 'lava' ? 1.4 : 2.3);
     this.hemi.intensity = T.hemiI ?? (track.theme === 'lava' ? 0.7 : 1.1);
+    this.sun.intensity *= T.sunK ?? 1; this.hemi.intensity *= T.hemiK ?? 1;
 
     const smp = track.samples;
     const P = (s, u, h) => { worldPos(track, s, u, h, this.tmp); return new THREE.Vector3(this.tmp.x, this.tmp.y, this.tmp.z); };
@@ -86,7 +90,7 @@ export class World {
 
     // --- the dug channel: one curved cross-section per sample, broken at gaps and bridges ---
     const icy = track.theme === 'snow';
-    const chanMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: icy ? 0.35 : 0.97, metalness: 0, map: grainTexture(), side: THREE.DoubleSide });
+    const chanMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: icy ? 0.35 : T.wet ? 0.42 : 0.97, metalness: 0, map: grainTexture(), side: THREE.DoubleSide });
     const floorCol = new THREE.Color(T.floor);
     const wallCol = floorCol.clone().multiplyScalar(icy ? 0.92 : 0.8);
     const lipCol = new THREE.Color(T.ground[0]).lerp(floorCol, 0.35);
@@ -341,6 +345,9 @@ export class World {
     for (const [key, m] of M) if (!live.has(key)) { this.scene.remove(m); if (m.userData.chain) this.scene.remove(m.userData.chain); M.delete(key); }
   }
 
+  // a player bought or switched a trail
+  setTrail(id, trail) { const v = this.marbles.get(id); if (v) { v.trail = trail || null; v.drop = {}; } }
+
   clearMarbles() {
     for (const m of this.marbles.values()) if (m.bubble) { this.scene.remove(m.bubble); m.bubble.geometry.dispose(); m.bubble.material.dispose(); }
     for (const m of this.marbles.values()) if (m.hat) { this.scene.remove(m.hat); m.hat.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
@@ -362,7 +369,7 @@ export class World {
       this.scene.add(mesh, label);
       const hat = e.hat && e.hat !== 'none' ? makeHat(e.hat) : null;
       if (hat) this.scene.add(hat);
-      this.marbles.set(e.id, { mesh, label, hat, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0)), last: null });
+      this.marbles.set(e.id, { mesh, label, hat, trail: e.trail || null, drop: {}, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0)), last: null });
     }
   }
 
@@ -377,7 +384,7 @@ export class World {
   syncMarbles(simMarbles, dt, labelsVisible) {
     const tr = this.track;
     for (const sm of simMarbles) {
-      const vis = this.marbles.get(sm.id); if (!vis) continue;
+      const vis = this.marbles.get(sm.id); if (!vis || this.offStage?.has(sm.id)) continue;
       // sit the marble on the curved channel surface (offset along its normal)
       const fr = frameAt(tr, sm.s);
       const k = surfSlope(fr, sm.u), inv = 1 / Math.sqrt(1 + k * k);
@@ -423,6 +430,7 @@ export class World {
       vis.mesh.material.emissiveIntensity = boosting ? 0.6 : 0;
       if (boosting || sm.rocketT > 0) for (let k = 0; k < (sm.rocketT > 0 ? 9 : 3); k++) this.sparks.emit(pos, sm);
       if (sm.rocketT > 0 && Math.random() < 0.5) this.smoke.puff(pos, '#ffd9b0', 1, 0.7);
+      if (vis.trail && dt > 0 && !sm.hidden) this.trails.roll(vis.drop, vis.trail, pos, fr.l, sz);
       // power-up effects
       const mat = vis.mesh.material;
       const ghost = sm.ghostT > 0;
@@ -448,12 +456,13 @@ export class World {
       } else if (vis.bubble) vis.bubble.visible = false;
       if (sm.frozenT > 0 && Math.random() < 0.2) this.smoke.puff(pos, '#dff6ff', 1, 0.4);
     }
-    this.sparks.update(dt);
+    this.sparks.update(dt); this.trails.update(dt);
     this.smoke.update(dt);
   }
 
   animate(time, raceStarted, startT, simT = time) {
     if (!this.track) return;
+    this.weather.update(time);
     animateFeatures(this.features, simT);
     animateParts(this.parts, simT);
     this.mapDecor?.animate?.(time);
@@ -496,6 +505,7 @@ export class World {
       r.setViewport(x, y, w, h); r.setScissor(x, y, w, h);
       if (this.shakeT > 0) p.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 0));
       if (!many) this.updateShadowFocus(p.focus);
+      this.trails.scale(h * r.getPixelRatio());
       this.sparks.points.material.size = 0.2 * p.rect.h; // point sizes go by the whole window, so shrink them to fit the pane
       const vis = p.followId && this.marbles.get(p.followId);
       this.marker.visible = !!vis && this.panes.length > 1;
@@ -535,7 +545,7 @@ export class World {
     if (!this.marbles.size) this.smoke.update(dt);
     if (this.panes && this.panes.length) this.renderPanes();
     else {
-      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.shadowMap.autoUpdate = true; this.trails.scale(window.innerHeight * this.renderer.getPixelRatio());
       const sc = this.sun.shadow.camera;
       if (sc.right !== 38) { sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.updateProjectionMatrix(); }
       this.renderer.render(this.scene, this.camera);

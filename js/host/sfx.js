@@ -20,6 +20,7 @@ export class Sfx {
     this.hiss = this.loop('bandpass', 1500, 0.9);
     this.crowd = this.loop('bandpass', 850, 0.6);
     this.crowd2 = this.loop('bandpass', 1750, 1.2);
+    this.rainy = this.loop('highpass', 2400, 0.4);
   }
   set(on, vol) { this.on = on; this.vol = vol; if (this.out) this.out.gain.setTargetAtTime(on ? vol : 0, this.ctx.currentTime, 0.05); }
 
@@ -57,6 +58,9 @@ export class Sfx {
     this.crowd.g.setTargetAtTime(excite * 0.13, t, 0.35); this.crowd2.g.setTargetAtTime(excite * 0.05, t, 0.35);
   }
 
+  // rain on the roof
+  rain(on) { if (this.ctx && on !== this.raining) { this.raining = on; this.rainy.g.setTargetAtTime(on ? 0.045 : 0, this.ctx.currentTime, 0.8); } }
+
   play(name, a) {
     if (!this.ctx || !this.on) return;
     const S = SOUNDS[name]; if (!S || this.limited(name, S.gap || 0.05)) return;
@@ -90,6 +94,9 @@ const SOUNDS = {
   splash: { gap: 0.15, run: (s) => { s.burst(0.6, { f: 1900, to: 420, q: 0.6, vol: 0.32, attack: 0.02 }); s.tone(200, 0.18, { vol: 0.2, to: 520 }); } },
   shield: { run: (s) => { s.tone(760, 0.4, { vol: 0.13 }); s.tone(1140, 0.5, { vol: 0.1, at: 0.05 }); } },
   coin: { gap: 0.07, run: (s) => { s.tone(988, 0.08, { type: 'square', vol: 0.06 }); s.tone(1319, 0.32, { type: 'square', vol: 0.06, at: 0.08 }); } },
+  slowmo: { gap: 1, run: (s) => { s.tone(420, 1.5, { type: 'sawtooth', vol: 0.07, to: 62 }); s.burst(1.6, { f: 1800, to: 160, q: 1.2, vol: 0.3, attack: 0.05 }); } },
+  shutter: { gap: 0.3, run: (s) => { s.burst(0.05, { type: 'highpass', f: 3400, vol: 0.5 }); s.burst(0.07, { f: 1700, vol: 0.4, at: 0.09 }); s.tone(2600, 0.5, { vol: 0.03, to: 5200, at: 0.12 }); } },
+  drumroll: { gap: 1, run: (s) => { for (let i = 0; i < 46; i++) s.burst(0.06, { f: 260 + R() * 90, q: 1.1, vol: 0.12 + i * 0.006, at: i * 0.044 }); s.burst(1.1, { type: 'highpass', f: 5200, vol: 0.2, at: 2.05 }); s.tone(110, 0.4, { vol: 0.4, to: 48, at: 2.05 }); } },
   tick: { gap: 0.2, run: (s) => s.tone(1100, 0.05, { type: 'square', vol: 0.05 }) },
   pop: { gap: 0.05, run: (s) => s.tone(520, 0.09, { vol: 0.14, to: 880 }) },
   fanfare: { gap: 1, run: (s) => { [523, 659, 784, 1046].forEach((f, i) => { s.tone(f, 0.32, { type: 'square', vol: 0.07, at: i * 0.13 }); s.tone(f / 2, 0.32, { type: 'triangle', vol: 0.1, at: i * 0.13 }); }); SOUNDS.cheer.run(s, 1.2); } },

@@ -122,6 +122,45 @@ const BUILDERS = {
   },
 };
 
+// ---------------- New Year's Eve ----------------
+// the year we're all counting down to (or, in January, the one that just started)
+const newYear = () => { const d = new Date(); return d.getFullYear() + (d.getMonth() > 0 ? 1 : 0); };
+function drawn(w, h, draw) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; }
+Object.assign(BUILDERS, {
+  newyear() { // the year on a glittery headband
+    const g = new THREE.Group(), gold = std(0xffcf3f, { metalness: 0.8, roughness: 0.25 }), text = String(newYear());
+    const band = mesh(new THREE.TorusGeometry(0.31, 0.03, 8, 32, Math.PI), std(0x1b1330), 0, -0.14); g.add(band);
+    const map = drawn(256, 128, (c, w, h) => { c.font = '900 104px Arial Black, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 16; c.lineJoin = 'round'; c.strokeStyle = '#7a1f5c'; c.strokeText(text, w / 2, h / 2 + 4, w - 18); const gr = c.createLinearGradient(0, 10, 0, h); gr.addColorStop(0, '#fff6c8'); gr.addColorStop(0.5, '#ffc928'); gr.addColorStop(1, '#ff8a1f'); c.fillStyle = gr; c.fillText(text, w / 2, h / 2 + 4, w - 18); });
+    // two faces, so it reads the right way round from behind the marble and in front of it
+    for (const turn of [0, Math.PI]) { const p = mesh(new THREE.PlaneGeometry(0.92, 0.46), new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.3, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.35, roughness: 0.4 }), 0, 0.42, turn ? -0.012 : 0.012); p.rotation.y = turn; g.add(p); }
+    for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 6), gold, x, 0.14));
+    return g;
+  },
+  bubbly() {
+    const g = new THREE.Group(), glass = std(0x1f5a34, { roughness: 0.12, metalness: 0.1 }), foil = std(0xe8b93a, { metalness: 0.9, roughness: 0.3 });
+    g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.34, 24), glass, 0, 0.17)); g.add(mesh(new THREE.CylinderGeometry(0.06, 0.17, 0.16, 24), glass, 0, 0.42)); g.add(mesh(new THREE.CylinderGeometry(0.062, 0.068, 0.17, 20), foil, 0, 0.57));
+    g.add(mesh(new THREE.CylinderGeometry(0.174, 0.174, 0.15, 24), std(0xfff3d0), 0, 0.18)); const cork = mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.08, 12), std(0xc99a62), 0, 0.72); cork.name = 'bob'; cork.userData.y = 0.74; g.add(cork); return g;
+  },
+  disco() {
+    const g = new THREE.Group(), map = drawn(128, 64, (c, w, h) => { for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) { const v = 150 + Math.random() * 105; c.fillStyle = Math.random() < 0.25 ? `hsl(${Math.random() * 360} 90% 75%)` : `rgb(${v},${v},${v + 10})`; c.fillRect(x * 8 + 0.6, y * 8 + 0.6, 6.8, 6.8); } });
+    g.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6), std(0x999999), 0, 0.05)); const ball = mesh(new THREE.SphereGeometry(0.27, 24, 16), new THREE.MeshStandardMaterial({ map, metalness: 0.75, roughness: 0.15, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3, flatShading: true }), 0, 0.36); ball.name = 'turn'; g.add(ball); return g;
+  },
+  sparklers() {
+    const g = new THREE.Group(); g.add(mesh(new THREE.TorusGeometry(0.31, 0.028, 8, 32, Math.PI), std(0x8a1f4f), 0, -0.14));
+    for (const s of [-1, 1]) { const st = new THREE.Group(); st.position.set(s * 0.17, 0.12, 0); st.rotation.z = -s * 0.3; st.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6), std(0x777777), 0, 0.2)); const tip = new THREE.Group(); tip.position.y = 0.42; tip.name = 'fizz' + (s > 0 ? 1 : 0); for (let i = 0; i < 9; i++) { const r = mesh(new THREE.BoxGeometry(0.012, 0.3, 0.012), new THREE.MeshBasicMaterial({ color: i % 3 ? 0xffe27a : 0xffffff })); r.castShadow = false; r.rotation.set(Math.random() * 3.1, Math.random() * 3.1, Math.random() * 3.1); tip.add(r); } st.add(tip); g.add(st); }
+    return g;
+  },
+  clock() {
+    const g = new THREE.Group(), rim = std(0xe8b93a, { metalness: 0.85, roughness: 0.25 }), map = drawn(128, 128, (c, w) => { c.fillStyle = '#fffaf0'; c.fillRect(0, 0, w, w); c.translate(64, 64); c.strokeStyle = '#1b1330'; c.lineCap = 'round'; for (let i = 0; i < 12; i++) { c.save(); c.rotate((i * Math.PI) / 6); c.lineWidth = i % 3 ? 3 : 6; c.beginPath(); c.moveTo(0, -54); c.lineTo(0, i % 3 ? -48 : -43); c.stroke(); c.restore(); } c.lineWidth = 7; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -28); c.stroke(); c.rotate(-0.12); c.lineWidth = 4; c.strokeStyle = '#d61d4e'; c.beginPath(); c.moveTo(0, 8); c.lineTo(0, -44); c.stroke(); });
+    const body = mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.12, 32), rim, 0, 0.32); body.rotation.x = Math.PI / 2; g.add(body); for (const turn of [0, Math.PI]) { const f = mesh(new THREE.CircleGeometry(0.235, 32), new THREE.MeshStandardMaterial({ map, roughness: 0.5 }), 0, 0.32, turn ? -0.063 : 0.063); f.rotation.y = turn; g.add(f); }
+    for (const s of [-1, 1]) { g.add(mesh(new THREE.SphereGeometry(0.075, 12, 10), rim, s * 0.17, 0.6)); g.add(mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.1, 8), rim, s * 0.15, 0.04)); } return g;
+  },
+  rocket() {
+    const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 20), new THREE.MeshStandardMaterial({ map: stripes('#ff3d7f', '#ffffff', 6), roughness: 0.4 }), 0, 0.3)); g.add(mesh(new THREE.ConeGeometry(0.135, 0.2, 20), std(0x3d7bff), 0, 0.58)); g.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6), std(0xc99a62), 0.1, 0.12));
+    const f = mesh(new THREE.ConeGeometry(0.075, 0.2, 12), new THREE.MeshBasicMaterial({ color: 0xffa21f })); f.rotation.x = Math.PI; f.position.y = 0.03; f.name = 'flame'; f.castShadow = false; g.add(f); return g;
+  },
+});
+
 export function makeHat(id) {
   const b = BUILDERS[id];
   if (!b) return null;
@@ -133,5 +172,8 @@ export function makeHat(id) {
 // gentle idle animation: propellers spin, halos bob
 export function animateHat(g, t) {
   const spin = g.getObjectByName('spin'); if (spin) spin.rotation.y = t * 14;
-  const bob = g.getObjectByName('bob'); if (bob) bob.position.y = 0.24 + Math.sin(t * 3) * 0.04;
+  const bob = g.getObjectByName('bob'); if (bob) bob.position.y = (bob.userData.y ?? 0.24) + Math.sin(t * 3) * 0.04;
+  const turn = g.getObjectByName('turn'); if (turn) turn.rotation.y = t * 1.8;
+  const flame = g.getObjectByName('flame'); if (flame) flame.scale.set(1, 0.8 + 0.5 * Math.abs(Math.sin(t * 23)), 1);
+  for (const k of [0, 1]) { const z = g.getObjectByName('fizz' + k); if (z) { z.rotation.set(t * 9 + k, t * 7, t * 11); z.scale.setScalar(0.75 + 0.35 * Math.abs(Math.sin(t * 31 + k * 2))); } }
 }

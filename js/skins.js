@@ -31,11 +31,22 @@ export const SKINS = [
   { id: 'toxic',     name: 'Toxic',          type: 'spiral',  c: ['#39ff14', '#0b2b00', '#d4ff00'] },
 ];
 
-export const SKIN_BY_ID = Object.fromEntries(SKINS.map((s) => [s.id, s]));
+// Earned, not picked: finish ahead of every other player this many times to unlock each one.
+export const UNLOCKS = [
+  { id: 'champ',    name: 'Champion',    type: 'champ',   c: ['#f2b705', '#15121f', '#fff1a8'], need: 1 },
+  { id: 'fwork',    name: 'Fireworks',   type: 'fwork',   c: ['#0b0a2a', '#ff3d7f', '#ffd23f', '#3de1ff', '#5cff9d'], need: 2 },
+  { id: 'mirrored', name: 'Mirror Ball', type: 'mirrored', c: ['#c9d2e0', '#ffffff', '#5b6478'], need: 3 },
+  { id: 'holo',     name: 'Hologram',    type: 'holo',    c: ['#b9a4ff', '#7dffe6', '#ffb3e6'], need: 5 },
+  { id: 'plasma',   name: 'Plasma',      type: 'plasma',  c: ['#7a2dff', '#14002e', '#ff5adf'], need: 8 },
+];
+
+export const SKIN_BY_ID = Object.fromEntries([...SKINS, ...UNLOCKS].map((s) => [s.id, s]));
 
 // Material hints for the 3D renderer.
 export function skinMaterial(skin) {
   if (skin.type === 'metal') return { metalness: 0.95, roughness: 0.18, clearcoat: 0.3 };
+  if (skin.type === 'mirrored') return { metalness: 0.9, roughness: 0.12, clearcoat: 0.6 };
+  if (skin.type === 'holo') return { metalness: 0.55, roughness: 0.16, clearcoat: 1.0 };
   if (skin.type === 'catseye') return { metalness: 0.0, roughness: 0.05, clearcoat: 1.0 };
   return { metalness: 0.05, roughness: 0.22, clearcoat: 0.9 };
 }
@@ -211,6 +222,29 @@ const PAINTERS = {
       }
     }
   },
+  // black and gold bands with a star front and back
+  champ(ctx, W, H, s) {
+    const [gold, ink, hi] = s.c; ctx.fillStyle = ink; ctx.fillRect(0, 0, W, H);
+    for (const [y, h] of [[0.16, 0.05], [0.24, 0.02], [0.74, 0.02], [0.79, 0.05]]) { ctx.fillStyle = gold; ctx.fillRect(0, y * H, W, h * H); }
+    for (const x of [0, 0.5, 1]) { ctx.save(); ctx.translate(x * W, H / 2); ctx.scale(0.62, 1); for (const [r, c] of [[0.27, gold], [0.17, hi]]) { ctx.fillStyle = c; ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = (k * Math.PI) / 5 - Math.PI / 2, q = H * r * (k % 2 ? 0.44 : 1); ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.fill(); } ctx.restore(); }
+  },
+  // bursts over a night sky
+  fwork(ctx, W, H, s, r) {
+    ctx.fillStyle = s.c[0]; ctx.fillRect(0, 0, W, H); ctx.lineCap = 'round';
+    for (let i = 0; i < 11; i++) { const x = ((i + r() * 0.6) / 11) * W, y = H * (0.2 + r() * 0.6), R = H * (0.12 + r() * 0.13), n = 14, st = 1 / Math.max(0.35, Math.cos((0.5 - y / H) * Math.PI)); ctx.strokeStyle = s.c[1 + (i % 4)]; ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(1.4, H * 0.013);
+      for (const o of [-W, 0, W]) for (let k = 0; k < n; k++) { const a = (k / n) * 6.283, cx = Math.cos(a) * st, sy = Math.sin(a); ctx.beginPath(); ctx.moveTo(x + o + cx * R * 0.35, y + sy * R * 0.35); ctx.lineTo(x + o + cx * R, y + sy * R); ctx.stroke(); ctx.fillRect(x + o + cx * R * 1.14 - 1, y + sy * R * 1.14 - 1, 2, 2); } }
+  },
+  mirrored(ctx, W, H, s, r) {
+    const [a, b, d] = s.c.map(hex), n = 12;
+    for (let j = 0; j < n; j++) { const m = Math.max(4, Math.round(26 * Math.cos((0.5 - (j + 0.5) / n) * Math.PI))); for (let i = 0; i < m; i++) { const v = r(), c = v > 0.86 ? hsl(r() * 360, 0.85, 0.72) : mix(mix(d, a, Math.min(1, v * 1.7)), b, v > 0.6 ? (v - 0.6) * 2 : 0); ctx.fillStyle = `rgb(${c.map(Math.round)})`; ctx.fillRect((i / m) * W, (j / n) * H, W / m + 1, H / n + 1); } ctx.fillStyle = 'rgba(20,22,34,0.75)'; for (let i = 0; i < m; i++) ctx.fillRect((i / m) * W, (j / n) * H, 1.2, H / n); ctx.fillRect(0, (j / n) * H, W, 1.2); }
+  },
+  holo(ctx, W, H, s) {
+    paintFn(ctx, W, H, (lon, lat) => { const [x, y, z] = dir(lon, lat), t = x * 2.4 + Math.sin(y * 4 + z * 2) * 0.8 + z * 1.4, c = hsl(((t * 95 + 250) % 360 + 360) % 360, 0.78, 0.74), g = Math.pow(Math.abs(Math.sin(t * 3.2 + y * 5)), 14); return mix(c, [255, 255, 255], g * 0.85); });
+  },
+  plasma(ctx, W, H, s) {
+    const [a, b, d] = s.c.map(hex);
+    paintFn(ctx, W, H, (lon, lat) => { const [x, y, z] = dir(lon, lat), n = Math.sin(x * 5 + Math.sin(z * 4 + y * 3) * 2) + Math.sin(y * 6 - x * 2 + Math.cos(z * 5) * 1.6), k = Math.max(0, 1 - Math.abs(n) * 1.5); return mix(mix(b, a, Math.pow(k, 1.2)), k > 0.75 ? [255, 235, 255] : d, Math.pow(k, 3)); });
+  },
   metal(ctx, W, H, s) {
     const [a, b, d] = s.c.map(hex);
     paintFn(ctx, W, H, (lon, lat) => {
@@ -301,7 +335,7 @@ export function skinPreview(skinId, size = 96) {
   const sctx = src.getContext('2d', { willReadFrequently: true });
   const sd = sctx.getImageData(0, 0, src.width, src.height).data;
   const SW = src.width, SH = src.height;
-  const metal = (SKIN_BY_ID[skinId] || {}).type === 'metal';
+  const metal = ['metal', 'mirrored'].includes((SKIN_BY_ID[skinId] || {}).type);
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');

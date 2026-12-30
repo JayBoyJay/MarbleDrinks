@@ -97,6 +97,17 @@ const LINES = {
   oiled: { s: 0, e: 0.75, v: ['{a} hits the oil and loses it completely!', '{a} is all over the place on that oil!'] },
   bribed: { s: 1, e: 0.75, v: ['Money has changed hands, Ray. {who} took the bribe.', "Well, well. {who} can be bought.", 'And they say cheats never prosper. {who} just did.'] },
   claimed: { s: 1, e: 0.6, v: ['{who} has just backed {a} mid-race! Bold.', 'New money in the room: {who} is on {a}.'] },
+  replay: { s: 1, e: 0.55, v: ["Let's see that again.", 'Roll the tape!', 'One more look at this, Ray.', "You'll want to see this from the other side."] },
+  podiumTop: { s: 0, e: 0.85, v: ['And on the top step tonight, {a}!', 'Give it up for your winner, {a}!', 'Top of the podium: {a}!'] },
+  special_double: { s: 0, e: 0.75, v: [[[0, 'This one is special, folks: double coins!'], [1, 'Time to get rich, Ray.']]] },
+  special_flip: { s: 0, e: 0.75, v: [[[0, 'Forget everything you know. In this race, last place wins!'], [1, 'Finally, a race for the rest of us.']]] },
+  special_sale: { s: 1, e: 0.7, v: ['Everything must go, Ray! The shop is half price for this race.'] },
+  special_boosts: { s: 0, e: 0.75, v: ['Boost bonanza! Six boosts each. Hold on to something.'] },
+  special_golden: { s: 0, e: 0.7, v: [[[0, 'One of these marbles is secretly made of gold.'], [1, "And we're not telling you which until the finish."]]] },
+  goldenIs: { s: 0, e: 0.9, v: ['The golden marble was {a}! {who} cleans up!'] },
+  flipLead: { s: 1, e: 0.7, v: ['{a} is out in front. Worst place to be tonight.', '{a} hits the front and wishes it had not.'] },
+  flipFirst: { s: 0, e: 0.9, v: ['{a} is first home, and tonight that is the wrong end!', 'Oh no, {a}! Far too fast!'] },
+  sidebet: { s: 1, e: 0.8, v: ['{who} had money on that, Ray. Big money.', 'Somebody call the bookies. {who} just cleaned up.'] },
   comeback: { s: 1, e: 0.8, v: ['What a comeback from {a}! Up to {pos} now!', '{a} has come from nowhere! {pos} and climbing!'] },
 };
 

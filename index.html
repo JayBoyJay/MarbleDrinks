@@ -189,6 +189,12 @@
       <span class="seg" id="autoSeg"><button data-v="on" title="Races keep coming on a timer">Automatic</button><button data-v="off">Wait</button></span>
       <span>Sound effects</span>
       <span class="vol"><input type="range" id="vol" min="0" max="1" step="0.05" aria-label="Volume"><span class="seg" id="sfxSeg"><button data-v="on">On</button><button data-v="off">Off</button></span></span>
+      <span title="Photo finishes, a replay and the podium">Finish show</span>
+      <span class="seg" id="showSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
+      <span title="Every fifth race has a twist">Special races</span>
+      <span class="seg" id="specSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
+      <span>Weather</span>
+      <span class="seg" id="wxSeg"><button data-v="random" title="Surprise me">🎲</button><button data-v="clear" title="Clear">☀️</button><button data-v="rain" title="Rain">🌧️</button><button data-v="fog" title="Fog">🌫️</button><button data-v="snow" title="Snow">🌨️</button></span>
       <span>Midnight</span>
       <span class="vol"><button id="mnTest" style="padding:6px 10px;font-size:13px">Rehearse</button><span class="seg" id="mnSeg"><button data-v="on">On</button><button data-v="off">Off</button></span></span>
       <span>Terrain</span>
@@ -221,7 +227,7 @@
   </div>
 
   <div class="tally panel">
-    <h3>Tally</h3>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px"><h3>Tally</h3><button id="awardsBtn" style="margin-top:-6px">🏆 Awards night</button></div>
     <table>
       <thead><tr><th>#</th><th>Racer</th><th class="n">Pts</th><th class="n">Wins</th><th class="n" title="Drinks taken">🍺</th><th class="n" title="Sips taken">🥃</th></tr></thead>
       <tbody id="tallyBody"></tbody>
@@ -233,7 +239,7 @@
       🐌 Last place takes a <b>drink</b><br>
       🐢 Second last takes a <b>sip</b><br>
       <b style="display:inline-block;margin-top:8px">Betting mode</b><br>
-      Back one of 16 marbles, win coins in the phone mini-games, and spend them on power-ups. Stick with the same marble and your coins grow up to <b>3× faster</b>. The best and worst <b>backed</b> marbles settle the drinks.<br>
+      Back one of 16 marbles, win coins in the phone mini-games, and spend them on power-ups. Stick with the same marble and your coins grow up to <b>3× faster</b>. The best and worst <b>backed</b> marbles settle the drinks. Every <b>fifth race</b> has a twist.<br>
       <span class="note">Only phone players count (CPU marbles race but never drink). Water counts — play nice.</span>
     </div>
     <div class="booth">
@@ -264,7 +270,7 @@
 <!-- BETTING: PICK A MARBLE -->
 <div id="draft" class="hidden">
   <div class="dmain panel">
-    <div class="dhead"><div><h2>Pick your marble</h2><div class="where" id="draftTrack"></div></div><div class="dtimer" id="draftTimer">35</div></div>
+    <div class="dhead"><div><h2>Pick your marble</h2><div class="where" id="draftTrack"></div></div><div class="dspec hidden" id="draftSpecial"><i></i><b></b><span></span></div><div class="dtimer" id="draftTimer">35</div></div>
     <div class="dgrid" id="draftGrid"></div>
     <div class="dfoot"><span class="note" id="draftNote"></span><button id="draftMenu">🏠 Main menu</button><button class="primary" id="draftGo">Start now</button></div>
   </div>
@@ -276,7 +282,7 @@
 
 <!-- RACE HUD -->
 <div id="hud" class="hidden">
-  <div class="tl panel"><div class="tn" id="hudTrack"></div><div class="sec" id="hudSection"></div></div>
+  <div class="tl panel"><div class="tn" id="hudTrack"></div><div class="sec" id="hudSection"></div><div class="spc hidden" id="hudSpecial"></div></div>
   <div class="timer panel" id="hudTimer">0:00.0</div>
   <button class="pausebtn" id="pauseBtn" title="Pause (Esc)">⏸ Pause</button>
   <div class="standings panel" id="hudStandings"></div>
@@ -291,6 +297,15 @@
 <div id="mnChip" class="hidden"></div>
 <div id="midnight" class="hidden"><canvas id="mnCv"></canvas><div id="mnLabel"></div><div id="mnNum"></div><div id="mnFoot"></div><button id="mnClose">Back to the race</button></div>
 <div id="countdown"></div>
+
+<!-- THE FINISH: slow-mo, replay, podium -->
+<div id="cine" class="hidden"><div id="cineTag"></div><div id="cineTitle"></div><div id="cineSub"></div><div id="steps"></div><button id="cineSkip">Skip ⏎</button></div>
+<div id="flash"></div>
+<div id="still" class="hidden"><canvas id="stillCv" width="480" height="300"></canvas><b>Photo finish</b><span id="stillText"></span></div>
+<!-- emoji from the phones -->
+<div id="floats"></div>
+<!-- AWARDS NIGHT -->
+<div id="awards" class="hidden"><canvas id="awCv"></canvas><div id="awIcon"></div><div id="awName"></div><div id="awWho"></div><div id="awText"></div><div id="awDots"></div><button id="awClose">Close</button></div>
 
 <!-- PAUSE MENU -->
 <div id="pauseMenu" class="hidden">
@@ -310,6 +325,7 @@
   <div class="panel">
     <h3 id="resTitle">Results</h3>
     <div class="podium" id="resList"></div>
+    <div class="extra" id="resExtra"></div>
   </div>
   <div class="panel">
     <h3>The damage</h3>
@@ -317,6 +333,7 @@
     <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
       <button class="primary" id="nextBtn">Race again →</button>
       <button id="menuBtn">🏠 Main menu</button>
+      <button id="awardsBtn2">🏆 Awards</button>
       <span class="note" id="nextNote"></span>
     </div>
   </div>
