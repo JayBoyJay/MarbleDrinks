@@ -60,6 +60,7 @@ export class Director {
     this.sidebar = 0;
     this.playerCams = new Map();
     this.carousel = null; this.carT = 0;
+    this.who = (m) => ({ player: m.backer || '', marble: m.name }); // the race screen says how to name people
     this.photo = null;  // slow-mo at the line
     this.replay = null; // { m, side }: the marble an action replay is following
     this.podium = null; // set by the show: where to stand for the trophies
@@ -109,7 +110,7 @@ export class Director {
       this.sidebar = 0;
       this.updateCarousel(dt, sim);
       return;
-    } else if (this.style === 'players' && sim && sim.marbles.filter((m) => !m.bot).length >= 2) {
+    } else if (this.style === 'players' && sim && sim.marbles.some((m) => !m.bot)) {
       this.updatePlayerPanes(dt, sim);
       return;
     } else if ((this.style === 'all' || this.style === 'players') && sim) {
@@ -249,7 +250,7 @@ export class Director {
       pc.cam.aspect = aspect; pc.cam.updateProjectionMatrix();
       pc.cam.position.copy(pc.pos); pc.cam.lookAt(pc.look);
       const p0 = st.indexOf(g[0]) + 1, p1 = st.indexOf(g[g.length - 1]) + 1;
-      const names = g.length <= 3 ? g.map((m) => m.name).join(' · ') : `${g.length} marbles`;
+      const names = g.length <= 3 ? g.map((m) => { const w = this.who(m); return w.player && w.player !== m.name ? `${m.name} (${w.player})` : m.name; }).join(' · ') : `${g.length} marbles`;
       const label = (p0 === p1 ? `P${p0}` : `P${p0}–${p1}`) + '  ' + names + (lastHuman && g.includes(lastHuman) && humansLeft.length > 1 ? '  🍺' : '');
       return { camera: pc.cam, rect: r, label, focus: pc.look };
     });
@@ -302,7 +303,7 @@ export class Director {
         panes.push({ camera: pc.cam, rect: { x, y: 0, w: cw, h: TOP }, label: '', focus: pc.look, id: m.id, noTags: true });
       }
       pc.on = on;
-      cells.push({ id: m.id, x, on, place: place.get(m.id), name: m.name, backer: m.backer, color: m.color || '#ffffff', finished: m.finished });
+      cells.push({ id: m.id, x, on, place: place.get(m.id), ...this.who(m), color: m.color || '#ffffff', finished: m.finished });
     });
     this.paneCut = false; this.paneCam = true;
     this.carousel = { cells, w: cw, h: TOP };
@@ -328,7 +329,7 @@ export class Director {
     const cut = this.paneCut;
     const panes = [];
     const cell = (i) => ({ x: ((i % cols) * cw) / W, y: (Math.floor(i / cols) * ch) / H, w: cw / W, h: ch / H });
-    const follow = (key, m, i, label, color) => {
+    const follow = (key, m, i, label, color, who) => {
       let pc = this.playerCams.get(key);
       if (!pc) { pc = { cam: new THREE.PerspectiveCamera(58, 1, 0.1, 900), pos: new THREE.Vector3(), look: new THREE.Vector3(), s: m.s }; this.playerCams.set(key, pc); }
       // stay locked on: never let a fast marble get more than a few metres ahead of its camera
@@ -344,16 +345,16 @@ export class Director {
       const r = cell(i);
       pc.cam.aspect = cw / ch; pc.cam.updateProjectionMatrix();
       pc.cam.position.copy(pc.pos); pc.cam.lookAt(pc.look);
-      panes.push({ camera: pc.cam, rect: r, label, color, focus: pc.look, id: key, followId: m.id });
+      panes.push({ camera: pc.cam, rect: r, label, color, who, focus: pc.look, id: key, followId: m.id });
     };
     humans.forEach((m, i) => {
       const p = place.get(m.id);
       const tag = m.finished ? `🏁 ${ordinal(p)}` : ordinal(p);
-      follow(m.id, m, i, `${tag}  ${m.name}${m === lastHuman ? '  🍺' : ''}`, m.color || '#ffffff');
+      const w = this.who(m); follow(m.id, m, i, `${tag}  ${w.marble}${m === lastHuman ? '  🍺' : ''}`, m.color || '#ffffff', w);
     });
     // spare cells in the grid watch the leader
     const leader = st.find((m) => !m.finished) || st[0];
-    for (let i = n; i < cols * rows; i++) follow('spare' + i, leader, i, `🔥 Leader: ${leader.name}`, '#ffd23f');
+    for (let i = n; i < cols * rows; i++) follow('spare' + i, leader, i, this.who(leader).marble, '#ffd23f', { player: '🔥 Leader' });
     this.paneCut = false;
     this.paneCam = true;
     this.panes = panes;

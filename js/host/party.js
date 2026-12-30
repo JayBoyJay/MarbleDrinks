@@ -14,7 +14,7 @@ export const COIN_WORTH = 2, LUCKY = 25, UNLUCKY = 10;
 export const FIELD = 16;
 const PRIZES = [150, 110, 85, 65, 65, 50, 50, 50];
 export const prize = (place) => PRIZES[place - 1] ?? 30;
-const DESIGN_CHANCE = 0.8; // how likely a designed marble nobody is loyal to makes the draw
+const DESIGN_CHANCE = 0.8; // how likely a designed marble nobody has a claim on makes the draw
 const HOUSE = ['Ruby Roller', 'Big Blue', 'Limey', 'Sunny Jim', 'Cosmo', 'Cheeky Cat', 'Greenie', 'Eight Ball Paul', 'The Niner', 'Checkers', 'Buzz', 'Zeb', 'Scorcher', 'Frosty', 'Smiler', 'Grumps', 'Roy G', 'Digger', 'Splitz', 'Dotty', 'Choc Top', 'Midas', 'Tin Man', 'Toxic Ted'];
 const pickName = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -37,7 +37,11 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   for (const w of Object.values(D.wallets)) if (w.item && !PRICES[w.item]) { w.coins += { earthquake: 150, pickpocket: 50 }[w.item] || 100; w.item = null; }
   const twist = (id) => state.special?.id === id && ['draft', 'countdown', 'race', 'finishing', 'results'].includes(state.phase);
   const priceOf = (n) => (twist('sale') && state.phase !== 'results' ? Math.ceil(n / 2) : n);
-  const boostFor = (streak) => LOYALTY[Math.max(0, Math.min(LOYALTY.length, streak) - 1)];
+  // the winner's bonus: earned by winning with a marble, kept for good, and only
+  // counted while you're backing that same marble
+  const bonusOn = (pid, id) => LOYALTY[Math.min(LOYALTY.length - 1, (id && wallet(pid).won?.[id]) || 0)];
+  const bonuses = (pid) => Object.keys(wallet(pid).won || {}).filter((id) => byId(id)).map((id) => ({ id, mult: bonusOn(pid, id) })).sort((a, b) => b.mult - a.mult);
+  let grew = null; // whose bonus went up in the last race
 
   // ---------------- marbles ----------------
   const houseMarble = (i) => ({ id: 'h' + i, name: HOUSE[i], skin: SKINS[i].id, hat: i % 3 === 1 ? HAT_IDS[1 + (i * 5) % (HAT_IDS.length - 1)] : 'none', by: null });
@@ -45,14 +49,16 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   const usable = (m) => (isCustomSkin(m.skin) && !hasCustomSkin(m.skin) ? { ...m, skin: SKINS[0].id } : m);
   const shuffled = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-  // the draw: marbles people are loyal to always come back, designed marbles
+  // the draw: a marble you have a bonus on comes back, then the one you backed last; designed marbles
   // probably make it, house marbles fill the rest
   function draw() {
     const people = connected(), size = Math.max(FIELD, Math.min(24, people.length));
     const out = new Map();
     const add = (m) => { if (m && out.size < size && !out.has(m.id)) out.set(m.id, m); };
+    const held = people.map((p) => bonuses(p.pid)); for (const h of held) add(byId(h[0]?.id));
     for (const p of people) add(byId(wallet(p.pid).last));
     for (const d of shuffled(Object.values(D.designs))) if (Math.random() < DESIGN_CHANCE) add(d);
+    for (const h of held) for (const b of h.slice(1)) add(byId(b.id));
     const skins = new Set([...out.values()].map((m) => m.skin));
     const house = shuffled(SKINS.map((_, i) => houseMarble(i)));
     for (const m of house) if (!skins.has(m.skin)) add(m);
@@ -71,7 +77,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   }
   // the skin, hat or photo changed on the phone: the designed marble follows
   function restyle(pid) { const d = D.designs[pid], p = state.players.get(pid); if (!d || !p) return; d.skin = p.skin; d.hat = p.hat || 'none'; const i = field.findIndex((m) => m.id === d.id); if (i >= 0) field[i] = d; save(); }
-  // sticking with a marble builds the multiplier; switching starts again
+  // races in a row on one marble, for the Most Loyal award
   function lockIn(pid, id) {
     const w = wallet(pid), n = state.raceNo + 1; if (w.last === id && w.race === n) return; // the same race, started again
     w.streak = w.last === id ? w.streak + 1 : 1; w.last = id; w.race = n; w.bestStreak = Math.max(w.bestStreak || 0, w.streak);
@@ -282,10 +288,10 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   // ---------------- what phones see ----------------
   function multOf(pid) {
     const w = wallet(pid);
-    if (['race', 'finishing', 'countdown'].includes(state.phase)) return marbleOf(pid) ? boostFor(w.streak) : 1;
+    if (['race', 'finishing', 'countdown'].includes(state.phase)) return bonusOn(pid, marbleOf(pid)?.id);
     const mine = pickOf(pid);
-    if (state.phase === 'draft') return mine ? boostFor(mine === w.last ? w.streak + 1 : 1) : 1;
-    return w.last ? boostFor(w.streak) : 1;
+    if (state.phase === 'draft') return bonusOn(pid, mine);
+    return bonusOn(pid, w.last);
   }
   const marbleCard = (m) => { const f = D.form[m.id]; return { id: m.id, name: m.name, skin: usable(m).skin, hat: m.hat, by: m.by ? nameOf(m.by) : null, form: f?.last || [], wins: f?.wins || 0 }; };
 
@@ -298,7 +304,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     for (const [id, d] of drinks) if (now - d.at > 240000) drinks.delete(id);
     v.bet = {
       trails: w.trails || [], trail: w.trail || null, sale: twist('sale') && state.phase !== 'results', double: twist('double'), slips: D.bets.filter((b) => b.from === pid).length,
-      coins: w.coins, mult: multOf(pid), streak: w.streak, last: w.last, item: w.item, tilt: state.settings.steer === 'tilt',
+      coins: w.coins, mult: multOf(pid), bonus: Object.fromEntries(bonuses(pid).map((b) => [b.id, b.mult])), last: w.last, item: w.item, tilt: state.settings.steer === 'tilt',
       design: D.designs[pid] ? { name: D.designs[pid].name } : null,
       marble: m ? { name: m.name, skin: m.skin } : null,
       waits: { sip: waitFor(w, 'sip'), skull: waitFor(w, 'skull') },
@@ -318,19 +324,21 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     const w = wallet(pid);
     const rows = Object.entries(D.wallets).filter(([id]) => state.players.has(id) || state.tally[id]).map(([id, x]) => { const t = state.tally[id] || {}; return { pid: state.players.has(id) && id !== pid ? id : null, name: nameOf(id), skin: state.players.get(id)?.skin || t.skin || 'ruby', coins: x.coins, earned: x.earned, pts: t.pts || 0, wins: t.wins || 0, drinks: t.drinks || 0, sips: t.sips || 0, you: id === pid }; }).sort((a, b) => b.pts - a.pts || b.earned - a.earned);
     const form = Object.entries(D.form).map(([id, f]) => { const m = byId(id); return m && { ...marbleCard(m), races: f.races }; }).filter(Boolean).sort((a, b) => b.wins - a.wins || avg(a.form) - avg(b.form)).slice(0, 24);
-    return { t: 'stats', rows, form, me: { games: w.games, earned: w.earned, streak: w.streak, mult: boostFor(w.streak), marble: byId(w.last)?.name || null, races: state.tally[pid]?.races || 0 } };
+    return { t: 'stats', rows, form, me: { games: w.games, earned: w.earned, mult: bonuses(pid)[0]?.mult || 1, bonus: bonuses(pid).map((b) => ({ name: byId(b.id).name, mult: b.mult })), races: state.tally[pid]?.races || 0 } };
   }
   const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 99);
 
   // ---------------- end of a race ----------------
   // form for every marble, prize coins for the backers; returns pid -> coins
   function settle(standings) {
-    const paid = {}, k = twist('double') ? 2 : 1;
+    const paid = {}, k = twist('double') ? 2 : 1; grew = null;
     standings.forEach((m, i) => {
       const f = (D.form[m.id] ||= { races: 0, wins: 0, last: [] });
       f.races++; if (i === 0) f.wins++; f.last = [i + 1, ...f.last].slice(0, 5);
-      if (m.owner) paid[m.owner] = give(m.owner, prize(i + 1), boostFor(wallet(m.owner).streak) * k);
+      if (m.owner) paid[m.owner] = give(m.owner, prize(i + 1), bonusOn(m.owner, m.id) * k);
     });
+    // the winner earns faster on this marble from the next race on
+    const w = standings[0]; if (w?.owner) { const was = bonusOn(w.owner, w.id), won = (wallet(w.owner).won ||= {}); won[w.id] = (won[w.id] || 0) + 1; const now = bonusOn(w.owner, w.id); if (now > was) { grew = { who: nameOf(w.owner), name: w.name, mult: now }; note(w.owner, `🔥 ${w.name} won! You now earn ×${now} coins whenever you back it.`, 'good'); } }
     save(); return paid;
   }
   // the golden marble: one of the backed ones, drawn now so late joiners have the same chance
@@ -346,9 +354,10 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   return {
     offers: (kind, picker) => offers(slotOf(kind), picker), payBribes, bestOffer, refund, raceOver, trackCoins, settleBets, golden, hit, betsOpen,
     onPhone, view, draw, restyle, entrants, settle, wallet, pickOf, marbleCard, save,
+    bonusOn, get grew() { return grew; },
     get field() { return field; }, get picks() { return picks; },
     everyonePicked: () => { const c = connected(); return c.length > 0 && c.every((p) => pickOf(p.pid)); },
-    rich: () => Object.entries(D.wallets).filter(([id]) => state.players.has(id)).map(([id, w]) => ({ pid: id, name: nameOf(id), coins: w.coins, mult: boostFor(w.streak), streak: w.streak })).sort((a, b) => b.coins - a.coins),
+    rich: () => Object.entries(D.wallets).filter(([id]) => state.players.has(id)).map(([id, w]) => ({ pid: id, name: nameOf(id), coins: w.coins, mult: multOf(id) })).sort((a, b) => b.coins - a.coins),
     peek: (pid) => D.wallets[pid] || {},
     forget(pid) { refundBets((b) => b.from === pid || (b.kind === 'last' && b.target === pid)); D.bribes = D.bribes.filter((b) => { if (b.target !== pid) return true; wallet(b.from).coins += b.coins; return false; }); const id = pickOf(pid); if (id) picks.delete(id); for (const [k, d] of drinks) if (d.pid === pid) drinks.delete(k); },
     reset() { D.wallets = {}; D.form = {}; D.bets = []; D.bribes = []; save(); },

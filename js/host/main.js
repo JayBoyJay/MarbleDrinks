@@ -115,6 +115,8 @@ let netStatus = 'Connecting…';
 function sendTo(pid, msg) { net.send(pid, msg); }
 const sfx = new Sfx();
 const betting = () => state.settings.mode === 'betting';
+// who a camera belongs to: the player's name and the marble's
+director.who = (m) => (betting() ? { player: m.backer || '', marble: m.name } : m.bot ? { player: '', marble: m.name } : { player: m.name, marble: skinName(m.skin) });
 // the marble a player is racing or backing right now
 function marbleOf(pid) { return (state.sim && state.phase !== 'lobby' && state.phase !== 'draft' && state.sim.marbles.find((m) => m.owner === pid)) || null; }
 function ensureTally(pid) { const p = state.players.get(pid); return (state.tally[pid] ||= { name: p?.name || '?', skin: p?.skin || 'ruby', pts: 0, wins: 0, podiums: 0, races: 0, drinks: 0, sips: 0, gaveDrinks: 0, gaveSips: 0, lasts: 0, crowns: 0 }); }
@@ -604,7 +606,7 @@ function finishRace() {
   state.results = { order, humans: humansOrder, picks, fixed, damage: {}, done: picks.length === 0, startedAt: performance.now(), openIn: betting() && N >= 3 ? BRIBE_TIME : 0, nextIn: NEXT_RACE[state.settings.mode], paid: betting() ? party.settle(st) : null };
   // side bets, and the golden marble if there is one
   if (betting()) {
-    state.results.golden = state.special?.id === 'golden' ? party.golden(st) : null; state.results.bets = party.settleBets(st[0]?.id, N >= 2 ? humansOrder[N - 1].id : null);
+    state.results.grew = party.grew; state.results.golden = state.special?.id === 'golden' ? party.golden(st) : null; state.results.bets = party.settleBets(st[0]?.id, N >= 2 ? humansOrder[N - 1].id : null);
     if (state.results.golden) setTimeout(() => caster.line('goldenIs', { a: state.results?.golden?.name || '', who: state.results?.golden?.who || '' }, 2.7, 9), 600);
     if (state.results.bets[0]?.n >= 100) setTimeout(() => caster.line('sidebet', { who: state.results?.bets?.[0]?.who || '' }, 2.2, 14), 900);
   }
@@ -762,6 +764,7 @@ function renderResults() {
   $('resTitle').textContent = R.order[0] ? `${R.order[0].name} wins!` : 'Results';
   const ex = $('resExtra'); ex.textContent = ''; const line = (t) => { const d = document.createElement('div'); d.textContent = t; ex.appendChild(d); };
   if (state.special) line(`${state.special.icon} ${state.special.name}${R.golden ? `: it was ${R.golden.name}! ${R.golden.who} gets ${R.golden.n} 🪙` : ''}`);
+  if (R.grew) line(`🔥 ${R.grew.who} now earns ×${R.grew.mult} coins with ${R.grew.name}`);
   for (const b of (R.bets || []).slice(0, 4)) line(`🔮 ${b.who} had ${b.text}: ${b.n} 🪙`);
 
   const cons = $('cons'); cons.textContent = '';
@@ -1057,18 +1060,21 @@ async function checkAi() {
 let paneSig = '', lastSide = -1;
 function renderPaneLabels() {
   const panes = (state.phase === 'race' || state.phase === 'finishing') && !director.carousel ? director.panes : null;
-  const sig = panes ? panes.map((p) => p.label + JSON.stringify(p.rect)).join('|') : '';
+  // the top row sits just under the track name and timer, unless those have moved to the sidebar
+  const under = panes && !director.sidebar ? Math.ceil(Math.max(76, $('hud').querySelector('.tl').getBoundingClientRect().bottom + 8)) : 0;
+  const sig = panes ? under + panes.map((p) => p.label + (p.who?.player || '') + JSON.stringify(p.rect)).join('|') : '';
   if (sig === paneSig) return;
   paneSig = sig;
   const layer = $('paneLayer'); layer.textContent = '';
-  if (!panes || panes.length < 2) return;
+  if (!panes || (panes.length < 2 && !panes[0].who)) return;
   for (const p of panes) {
     const d = document.createElement('div'); d.className = 'pane';
     Object.assign(d.style, { left: p.rect.x * 100 + '%', top: p.rect.y * 100 + '%', width: p.rect.w * 100 + '%', height: p.rect.h * 100 + '%' });
-    const l = document.createElement('span'); l.textContent = p.label;
-    // top-row labels sit below the HUD, unless the HUD has moved into the sidebar
-    if (p.rect.y === 0 && !director.sidebar) l.style.top = '76px';
-    if (p.color) { l.style.borderColor = p.color; d.style.boxShadow = `inset 0 0 0 2px rgba(10,6,24,0.9), inset 0 -3px 0 ${p.color}`; }
+    const l = document.createElement('div'); l.className = 'who'; const s = document.createElement('span'); s.textContent = p.label;
+    // player's name first, then place and marble, in the corner of their own view
+    if (p.who?.player) { const n = document.createElement('b'); n.textContent = p.who.player; l.append(n); }
+    l.append(s); if (p.rect.y === 0 && under) l.style.top = under + 'px';
+    if (p.color) { s.style.borderColor = p.color; d.style.boxShadow = `inset 0 0 0 2px rgba(10,6,24,0.9), inset 0 -3px 0 ${p.color}`; }
     if (panes.length > 9) l.classList.add('small');
     d.appendChild(l);
     layer.appendChild(d);
@@ -1115,8 +1121,8 @@ function renderDraft(force) {
     d.querySelector('img').src = skinPreview(c.skin, 128);
     d.querySelector('.dn').textContent = c.name;
     d.querySelector('.df').textContent = c.form.length ? 'Last: ' + c.form.join(' · ') : c.by ? `by ${c.by}` : 'First race';
-    const w = pid && party.wallet(pid), run = w && w.last === f.id ? w.streak + 1 : 1;
-    d.querySelector('.dw').textContent = pid ? nameOf(pid) + (run > 1 ? `  🔥${run}` : '') : 'Free';
+    const bonus = pid ? party.bonusOn(pid, f.id) : 1;
+    d.querySelector('.dw').textContent = pid ? nameOf(pid) + (bonus > 1 ? `  🔥×${bonus}` : '') : 'Free';
     grid.appendChild(d);
   }
   const rich = $('richList'); rich.textContent = '';
@@ -1138,14 +1144,14 @@ function renderCarousel(dt) {
   if (carEls.size) { const now = new Set(c.cells.map((x) => x.id)); for (const [id, el] of carEls) if (!now.has(id)) { el.remove(); carEls.delete(id); } }
   for (const x of c.cells) {
     let el = carEls.get(x.id);
-    if (!el) { el = document.createElement('div'); el.className = 'ccell'; el.innerHTML = '<b></b><span></span><i></i>'; layer.appendChild(el); carEls.set(x.id, el); }
+    if (!el) { el = document.createElement('div'); el.className = 'ccell'; el.innerHTML = '<b></b><span></span><i></i>'; el.children[2].className = 'pl'; layer.appendChild(el); carEls.set(x.id, el); }
     el.style.display = x.on ? '' : 'none';
     if (!x.on) continue;
     el.style.width = c.w * 100 + '%'; el.style.transform = `translateX(${x.x * innerWidth}px)`;
     if (text || !el.dataset.p) {
       const [b, s, i] = el.children; el.dataset.p = x.place;
-      b.textContent = (x.finished ? '🏁' : '') + x.place; b.className = x.place === 1 ? 'p1' : ''; s.textContent = x.name; i.textContent = x.backer || ''; i.style.display = x.backer ? '' : 'none';
-      el.style.setProperty('--c', x.backer ? x.color : 'transparent');
+      b.textContent = (x.finished ? '🏁' : '') + x.place; b.className = x.place === 1 ? 'p1' : ''; s.textContent = x.marble; i.textContent = x.player; i.style.display = x.player ? '' : 'none';
+      el.style.setProperty('--c', x.player ? x.color : 'transparent');
     }
   }
 }

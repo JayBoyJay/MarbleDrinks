@@ -35,7 +35,7 @@ The default way to play, made for a party where people wander in and out. Switch
 2. **Design your own.** Name a marble and give it a skin, photo and hat. It goes in the hat with the house marbles and usually makes the draw. Anyone can back it.
 3. **Win coins.** During the race (or any time), pass quick mini-games on the **Games** tab for 10 🪙 each. They come up at random, and if you walk out on one it's waiting when you come back. Finishing pays too: 150 for 1st, 110 for 2nd, 85 for 3rd, and something for everyone.
 4. **Spend coins.** The **Shop** tab sells power-ups for your marble, from a 30 🪙 Super Spring to a 240 🪙 Crown Snatch. The strongest ones are only sold here. What you buy waits in the **SHOP** box. Vapes your marble rolls through go in the separate **VAPE** box. **Jump** hops your marble for 1 🪙.
-5. **Stay loyal.** Back the same marble in consecutive races and your coins grow faster: ×1, ×1.5, ×2, ×2.5, then ×3. A marble you backed last time always makes the next draw.
+5. **Win with a marble, keep the bonus.** If your marble comes first, you earn ×1.5 coins whenever you back that same marble from then on. Win with it again for ×2, ×2.5, then ×3. Back a different marble and the bonus waits for you: it never runs out, and it only counts on the marble you won with. Marbles you have a bonus on are first into the next draw, then the one you backed last.
 6. **Drink for coins.** Take a sip (+25 🪙) or skull one (+120 🪙, once every 10 minutes). Somebody else has to approve it on their phone first. Any drink counts, water included.
 7. **Bribe the winner.** From the start of the race until they choose, offer coins to the winner, second place or both to make somebody drink. They hear offers for 12 seconds before they can pick, and see the money next to each name. If they pick your person they keep your coins. If not, you get them back. If a winner doesn't choose in time, the biggest bribe decides.
 8. **Side bets.** The **Bets** tab takes 10, 25 or 50 🪙 on a marble that isn't yours to win, or on which player comes last. The odds follow the race and are locked in when you bet, and betting shuts when the leader gets half way. One bet pays 500 🪙 at most, four bets a race. Pick the marble you bet on and you get the bet back.
@@ -111,9 +111,9 @@ The phone shows a live preview of the marble before you confirm. The picture is 
 
 ## Seeing your marble
 
-**TV camera: Per player** (the default) splits the screen into one view per phone player, each following that player's marble with a glowing arrow over it in their colour. Each view is labelled with the player's place and name, and the last-placed person gets a 🍺. Two players sit side by side, 3–4 get a 2×2, 9 get a 3×3 and 16 get a 4×4. Any spare spot in the grid follows the leader. With more than 4 players, the standings, timer and pause button move into a sidebar so they don't cover anyone's view. Up to 24 marbles race at once (for example 16 phones plus 8 CPU marbles); there's no hard limit on phones, but skins start repeating after 24 players.
+**TV camera: Per player** (the default) splits the screen into one view per phone player, each following that player's marble with a glowing arrow over it in their colour. The top left corner of each view shows whose it is: the player's name, then their place and marble. The last-placed person gets a 🍺. Two players sit side by side, 3–4 get a 2×2, 9 get a 3×3 and 16 get a 4×4. Any spare spot in the grid follows the leader. With more than 4 players, the standings, timer and pause button move into a sidebar so they don't cover anyone's view. Up to 24 marbles race at once (for example 16 phones plus 8 CPU marbles); there's no hard limit on phones, but skins start repeating after 24 players.
 
-**Carousel** (the default in betting mode) gives the leaders the bottom three quarters of the screen. A strip of live cameras along the top, one per marble, rolls round like a carousel with each marble's place, name and backer.
+**Carousel** (the default in betting mode) gives the leaders the bottom three quarters of the screen. A strip of live cameras along the top, one per marble, rolls round like a carousel. Each one has the player's name in the top left corner, and the marble's place and name in the bottom left. Marbles nobody is backing just show the marble.
 
 **All marbles** keeps every marble on screen instead. While the field is close together it's one view, and as it spreads out the screen splits into up to four panes, each following a group. **Broadcast** is the cinematic camera, cutting between leader cam, the pack, trackside and the fight for last.
 
@@ -226,6 +226,8 @@ Phones that joined on the plain link get a **Switch to secure link** button and 
 
 Tracks are channels dug into a hillside, like the sand rally videos. The channel is a curved U shape: marbles ride up the walls in corners and roll back down. Every race gets a freshly generated course built from modules, and it never crosses itself:
 
+Anything that holds a marble up (a pipe, the cannon, the whirlpool, the slingshot…) sits on one side of an extra-wide stretch, picked at random for each track, and the other side is open. So part of the pack always gets past.
+
 | Module | What it does |
 |---|---|
 | The Split | Track widens and splits around a divider. One lane is rough (humps or pegs), the other has a slow patch then a speed strip. |
@@ -233,25 +235,25 @@ Tracks are channels dug into a hillside, like the sand rally videos. The channel
 | Big Air | Speed strip into a ramp and a gap jump. |
 | Sweeper Alley | Hazard blocks sliding across the track. |
 | Speed Humps | Bumps that slow and bounce marbles. |
-| Trap | A slow surface patch (mud, sand, snowdrift or ash, depending on terrain). |
+| Trap | A slow surface patch (mud, sand, snowdrift or ash, depending on terrain), with a clear strip down one side. |
 | Chute / The Plunge | Steep fast sections. |
 | Rolling Waves | A run of dips and rises; marbles slow on every climb. |
-| Mystery Pipes | Three pipes, shuffled every track: one shoots you ahead, one is slow, one spits you out behind. |
-| The Cannon | Load into the barrel and get fired across a big gap. |
-| The Stompers | Giant pistons. Get caught and you're squashed flat for a moment. |
-| Cup Pong | A ramp launches marbles over a rack of giant cups. Land in one and you're stuck, and whoever is on that marble takes a sip. |
-| The Whirlpool | Spins marbles round a bowl and drops them out in a shuffled order. |
-| The Drawbridge | Opens and shuts, so the pack bunches up behind it. |
+| Mystery Pipes | Three pipes on one side, shuffled every track: one shoots you ahead, one is slow, one spits you out behind. The other side is open track. |
+| The Cannon | Load into the barrel and get fired across a canyon, or roll over the plank bridge beside it. Quick if you're near the front of the queue. |
+| The Stompers | Giant pistons, left then right, with room to weave round them. Get caught and you're squashed flat for a moment. |
+| Cup Pong | A ramp on one side launches marbles over a rack of giant cups. Land in one and you're stuck, and whoever is on that marble takes a sip. The other side rolls past. |
+| The Whirlpool | A pool on one side of a wide stretch. Roll in and it spins you round and drops you out further on. Stay wide and you miss it. |
+| The Drawbridge | The quick way over when it's down. The planks beside it are always open, but there's a muddy patch before them. |
 | Conveyor Belts | Side-by-side belts, one pushing on and one dragging back. |
-| Wrecking Balls | Swing across the track and smack marbles about. |
-| DJ Turntable | A giant record that whips marbles round and flings them off. |
+| Wrecking Balls | Swing across a wide track and smack marbles about. |
+| DJ Turntable | A giant record on one side that whips marbles round and flings them off ahead. Let go early and you gain; late and you lose. |
 | Geyser Field | Jets blast up and launch whoever is on top. |
 | Fan Alley | Big fans blow marbles sideways. |
 | Fun House Tunnel | A spinning barrel that carries marbles up its walls and drops them. |
-| The Slingshot | A giant rubber band stretches back and flings whoever is in it. |
-| Trapdoors | Panels flash, then flip open. Fall in and you pop up further back (twice a race at most). |
+| The Slingshot | A giant rubber band on one side stretches back and flings whoever is in it. Arrive just before it fires and you fly past everyone rolling by. |
+| Trapdoors | Panels flash, then flip open, left then right with a clear way round. Fall in and you pop up a little further back (twice a race at most). |
 | Seesaw Bridge | Tips with the weight of the marbles on it. |
-| Domino Run | Giant dominoes topple behind the leaders and block the marbles after them. |
+| Domino Run | Giant dominoes topple behind the leaders and block half the track, so the marbles after them have to weave. |
 | Coin Rush | Lines of coins. Each one your marble rolls through is worth 2 🪙. |
 | Lucky Gates | One gate pays 25 🪙 and a push, the other takes 10 🪙 and slows you. |
 | Lightning Storm | A ring shows where the next bolt lands. Get hit and you're stunned. |
@@ -269,7 +271,7 @@ Tracks are channels dug into a hillside, like the sand rally videos. The channel
 | The Squeeze | Narrows until it's nearly single file. |
 | Double Jump | Two gaps back to back. |
 | Velodrome | One long, wide, high-walled turn. |
-| The Windmill | Big spinning bars across the channel; time it or get swatted. |
+| The Windmill | Big spinning bars in the middle of a wide stretch. Slip round the ends or get swatted. |
 | Portal Shortcut | One side of the channel has a portal (behind a slow patch) that pops marbles out 24 m further on. |
 | Bounce Pads | Trampolines that launch marbles over a row of stakes (huge on the Moon). |
 | Hairpin, Chicane, Spiral, Slalom, Sweeping Bend | Curved corners between features. |

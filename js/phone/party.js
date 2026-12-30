@@ -2,7 +2,7 @@
 // shop, side bets, stats and bribes. The race tab itself (map, countdown, results) lives in
 // play.html, which hands over here for everything else.
 import { SKIN_BY_ID, skinPreview, isCustomSkin, hasCustomSkin } from '../skins.js';
-import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, LOYALTY, TRAILS, BET, REACTIONS } from '../powers.js';
+import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, TRAILS, BET, REACTIONS } from '../powers.js';
 import { GAMES, GAME_IDS, createPlayer } from './games.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,7 +71,7 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     if (tab === 'shop') renderShop(B);
     if (tab === 'bribe') renderBribe(B);
     if (tab === 'bets') renderBets();
-    if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult * (B.double ? 2 : 1))} 🪙 per pass` + (B.double ? ' (double coins!)' : B.mult > 1 ? ` (×${B.mult} loyalty)` : '');
+    if (tab === 'games') $('gPay').textContent = `${Math.round(GAME_PAY * B.mult * (B.double ? 2 : 1))} 🪙 per pass` + (B.double ? ' (double coins!)' : B.mult > 1 ? ` (your ×${B.mult} bonus)` : '');
     return true;
   }
   function go2race() { idle(); tab = 'race'; draftSig = ''; buzz([40, 40, 80]); }
@@ -82,22 +82,23 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
     showSection('s-draft'); dock(null);
     const D = v.draft, B = v.bet;
     $('dTime').textContent = D.t; $('dTime').classList.toggle('hurry', D.t < 8);
-    const sig = JSON.stringify([D.field, D.mine, B.last, B.streak, thumbs.size]);
+    const sig = JSON.stringify([D.field, D.mine, B.last, B.bonus, thumbs.size]);
     if (sig === draftSig) return; draftSig = sig;
-    const again = D.field.find((m) => m.id === B.last);
-    const st = $('dStick'); st.classList.toggle('hidden', !again || (again.owner && D.mine !== again.id));
+    // up top: the best marble you have a bonus on, or else the one you backed last
+    const free = D.field.filter((m) => !m.owner || m.id === D.mine), bonus = (m) => B.bonus[m.id] || 1;
+    const again = free.filter((m) => bonus(m) > 1).sort((a, b) => bonus(b) - bonus(a))[0] || free.find((m) => m.id === B.last);
+    const st = $('dStick'); st.classList.toggle('hidden', !again);
     if (again) {
-      const next = LOYALTY[Math.min(LOYALTY.length, B.streak + 1) - 1];
+      const x = bonus(again);
       st.className = 'stick' + (D.mine === again.id ? ' on' : ''); st.innerHTML = '<img alt=""><div><b></b><small></small></div><em></em>';
-      st.querySelector('img').src = pic(again.skin, 128); st.querySelector('b').textContent = D.mine === again.id ? `You're on ${again.name}` : `Stick with ${again.name}`;
-      st.querySelector('small').textContent = `${B.streak + 1} races in a row`; st.querySelector('em').textContent = '×' + next;
+      st.querySelector('img').src = pic(again.skin, 128); st.querySelector('b').textContent = D.mine === again.id ? `You're on ${again.name}` : x > 1 ? `Back ${again.name} again` : `Stick with ${again.name}`;
+      st.querySelector('small').textContent = x > 1 ? 'You’ve won with it, so it pays you more' : 'Win with it to earn ×1.5 on it from then on'; st.querySelector('em').textContent = x > 1 ? '×' + x : '';
       st.onclick = () => { send({ t: 'claim', id: again.id }); buzz(25); };
-      if (again.owner && D.mine !== again.id) st.classList.add('hidden');
     }
     const g = $('dGrid'); g.textContent = '';
     for (const m of D.field) {
       const mine = m.id === D.mine, c = make('button', 'mcard' + (mine ? ' mine' : m.owner ? ' gone' : ''));
-      c.innerHTML = '<img alt=""><div><b></b><small></small></div>';
+      c.innerHTML = '<img alt=""><div><b></b><small></small></div>'; if (bonus(m) > 1) c.append(make('em', 'bon', '×' + bonus(m)));
       c.querySelector('img').src = pic(m.skin); c.querySelector('b').textContent = m.name;
       c.querySelector('small').textContent = mine ? 'Yours. Tap to drop' : m.owner ? m.owner : m.form.length ? 'Last ' + m.form.slice(0, 4).join('·') : m.by ? 'by ' + m.by : 'New';
       c.disabled = !!m.owner && !mine; c.onclick = () => { send({ t: 'claim', id: m.id }); buzz(25); };
@@ -248,10 +249,10 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
   // ---------------- stats ----------------
   function renderStats(s) {
     const M = s.me; $('stMe').textContent = '';
-    for (const [k, x] of [['Loyalty', `×${M.mult}`], ['Coins won', M.earned], ['Games passed', M.games], ['Races', M.races]]) { const d = make('div'); d.append(make('b', '', x), make('small', '', k)); $('stMe').append(d); }
-    $('stLoyal').textContent = M.marble ? `Backing ${M.marble}, ${M.streak} ${M.streak === 1 ? 'race' : 'races'} running.` : 'Back the same marble race after race and your coins grow faster.';
+    for (const [k, x] of [['Best bonus', `×${M.mult}`], ['Coins won', M.earned], ['Games passed', M.games], ['Races', M.races]]) { const d = make('div'); d.append(make('b', '', x), make('small', '', k)); $('stMe').append(d); }
+    $('stLoyal').textContent = M.bonus.length ? `Your bonuses: ${M.bonus.map((b) => `${b.name} ×${b.mult}`).join(', ')}. Yours to keep, and they count whenever you back that marble.` : 'Win a race and you earn ×1.5 coins whenever you back that marble again.';
     const t = $('stRows'); t.textContent = '';
-    s.rows.forEach((r, i) => { const d = make('div', 'srow' + (r.you ? ' you' : '')); const img = make('img'); img.alt = ''; img.src = pic(r.skin, 60); d.append(make('i', '', i + 1), img, make('b', '', r.name), make('span', '', `${r.pts} pts`), make('span', 'gold', `${r.coins} 🪙`), make('span', '', `🍺${r.drinks} 🥃${r.sips}`)); if (r.pid) { const b = make('button', 'gchip gift', '🎁'); b.title = `Send coins to ${r.name}`; b.onclick = () => gift(r); d.append(b); } else d.append(make('span', 'gift')); t.append(d); });
+    s.rows.forEach((r, i) => { const d = make('div', 'srow' + (r.you ? ' you' : '')); const img = make('img'); img.alt = ''; img.src = pic(r.skin, 60); const two = make('div', 'two'), line = make('div'); line.append(make('span', '', `${r.pts} pts`), make('span', 'gold', `${r.coins} 🪙`), make('span', '', `🍺${r.drinks} 🥃${r.sips}`)); two.append(make('b', '', r.name), line); d.append(make('i', '', i + 1), img, two); if (r.pid) { const b = make('button', 'gchip gift', '🎁'); b.title = `Send coins to ${r.name}`; b.onclick = () => gift(r); d.append(b); } else d.append(make('span', 'gift')); t.append(d); });
     const f = $('stForm'); f.textContent = ''; $('stFormCard').classList.toggle('hidden', !s.form.length);
     for (const m of s.form) { const d = make('div', 'srow'); const img = make('img'); img.alt = ''; img.src = pic(m.skin, 60); d.append(img, make('b', '', m.name), make('span', '', m.form.join(' · ')), make('span', 'gold', m.wins ? `🏆${m.wins}` : '')); f.append(d); }
   }

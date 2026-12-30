@@ -68,9 +68,9 @@ export function buildParts(track, g) {
   // ---------------- mystery pipes: clear tubes so you can watch who got which ----------------
   for (const d of track.pipes) {
     const cols = [0xff3d7f, 0x3de1ff, 0xffd23f];
-    const f = frameAt(track, d.sIn), W = f.hw + 0.7;
+    const f = frameAt(track, d.sIn), a = -0.5 * d.side, z = (f.hw + 0.7) * d.side, x0 = Math.min(a, z), x1 = Math.max(a, z); // the wall only covers the pipes' side
     const shape = new THREE.Shape();
-    shape.moveTo(-W, -0.4); shape.lineTo(W, -0.4); shape.lineTo(W, 2.6); shape.lineTo(-W, 2.6); shape.lineTo(-W, -0.4);
+    shape.moveTo(x0, -0.4); shape.lineTo(x1, -0.4); shape.lineTo(x1, 2.6); shape.lineTo(x0, 2.6); shape.lineTo(x0, -0.4);
     for (const u of d.us) { const hole = new THREE.Path(); hole.absarc(u, surfH(f, u) + 0.78, 0.8, 0, Math.PI * 2, true); shape.holes.push(hole); }
     const wall = local(track, d.sIn, 0, 0);
     wall.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.35, bevelEnabled: false, curveSegments: 24 }), std(0x2a1d5a, { roughness: 0.5 })));
@@ -90,9 +90,26 @@ export function buildParts(track, g) {
     });
   }
 
+  // ---------------- rails and planks: the open lane beside a part ----------------
+  for (const w of track.rails) {
+    const pts = [], posts = [], u = w.u * w.side; for (let s = w.s0; s <= w.s1 + 1e-6; s += 1) { pts.push(at(track, s, u, surfH(frameAt(track, s), u) + 0.62)); if (Math.round(s - w.s0) % 2 === 0) posts.push(s); }
+    const bar = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.085, 8), std(T.accent, { roughness: 0.35, metalness: 0.2 })); bar.castShadow = true; g.add(bar);
+    const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 1, 8), std(0xf2ede2), posts.length); posts.forEach((s, i) => im.setMatrixAt(i, frameMatrix(track, s, u, surfH(frameAt(track, s), u) + 0.2))); im.castShadow = true; g.add(im);
+    const knob = mesh(new THREE.SphereGeometry(0.24, 16, 12), glow(0xffd23f, 0.5)); knob.position.copy(pts[0]); g.add(knob);
+  }
+  for (const w of track.planks) {
+    const n = Math.round((w.s1 - w.s0) / 0.5), hwAt = (s) => Math.min(w.b, frameAt(track, s).hw), shades = [new THREE.Color(0x9b6b3f), new THREE.Color(0x7c5230), new THREE.Color(0x8a5f38)];
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 0.45), std(0xffffff, { roughness: 0.85 }), n), S = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) { const s = w.s0 + (i + 0.5) * 0.5, b = hwAt(s) + 0.2; im.setMatrixAt(i, frameMatrix(track, s, w.side * (w.a + b) / 2, -0.08).multiply(S.makeScale(b - w.a, 1, 1))); im.setColorAt(i, shades[i % 3]); }
+    im.castShadow = im.receiveShadow = true; g.add(im);
+    const wood = std(0x5e3f22), edge = []; for (let s = w.s0; s <= w.s1 + 1e-6; s += 1) edge.push(at(track, s, w.side * (hwAt(s) + 0.15), 0.6));
+    const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), edge.length * 2, 0.07, 7), std(0xcaa36a)); rope.castShadow = true; g.add(rope);
+    for (let s = w.s0 + 0.2; s <= w.s1; s += (w.s1 - w.s0 - 0.4) / Math.max(1, Math.round((w.s1 - w.s0) / 4))) for (const u of [w.a + 0.25, hwAt(s) + 0.1]) { const p = local(track, s, w.side * u, 0); p.add(mesh(new THREE.BoxGeometry(0.24, 7.2, 0.24), wood, 0, -3.1 + (u > w.a + 1 ? 0.2 : -0.6), 0)); g.add(shadow(p)); }
+  }
+
   // ---------------- cannon ----------------
   for (const d of track.cannons) {
-    const c = local(track, d.sIn + 1.4, 0, 0.9);
+    const c = local(track, d.sIn + 1.4, d.u, 0.9);
     const iron = std(0x23242c, { metalness: 0.8, roughness: 0.35 }), brass = std(0xe0a92b, { metalness: 0.9, roughness: 0.25 });
     const barrel = new THREE.Group();
     const prof = [[0, -1.5], [0.95, -1.45], [1.25, -1.1], [1.2, 0], [1.02, 2.6], [1.18, 2.75], [1.18, 3.1], [0.82, 3.1], [0.8, 0.4]].map(([x, y]) => new THREE.Vector2(x, y));
@@ -108,7 +125,7 @@ export function buildParts(track, g) {
     g.add(shadow(c));
     out.cannons.push({ def: d, barrel });
     // a landing target on the far side
-    const tg = local(track, d.sOut + 2, 0, 0.05);
+    const tg = local(track, d.sOut + 2, d.u * 0.6, 0.05);
     [[1.5, 0xe8152f], [1.0, 0xffffff], [0.5, 0xe8152f]].forEach(([r, col], i) => tg.add(mesh(new THREE.CircleGeometry(r, 32).rotateX(-Math.PI / 2), std(col), 0, i * 0.015, 0)));
     g.add(tg);
   }
@@ -134,7 +151,7 @@ export function buildParts(track, g) {
     const rings = [], uvs = [];
     for (let k = 0; k <= 6; k++) {
       const s = d.s - 2.2 + k * 0.37, f = frameAt(track, s), row = [], uv = [];
-      for (let q = 0; q <= 10; q++) { const u = f.hw * 0.9 - (f.hw * 1.8 * q) / 10; row.push(on(track, s, u, 0.03 + 0.6 * (k / 6) ** 2)); uv.push([q / 3, k / 6]); }
+      for (let q = 0; q <= 10; q++) { const x = d.side > 0 ? f.hw * 0.93 * (1 - q / 10) : -f.hw * 0.93 * (q / 10), u = x; row.push(on(track, s, u, 0.03 + 0.6 * (k / 6) ** 2)); uv.push([q / 3, k / 6]); }
       rings.push(row); uvs.push(uv);
     }
     const ramp = new THREE.Mesh(strip(rings, uvs), std(0xffffff, { map: hazard(), side: THREE.DoubleSide })); ramp.receiveShadow = true; g.add(ramp);
@@ -154,18 +171,18 @@ export function buildParts(track, g) {
     const rings = [], uvs = [], RN = 10, AN = 48;
     for (let i = 0; i <= RN; i++) {
       const r = 0.55 + (d.R - 0.65) * (i / RN), row = [], uv = [];
-      for (let k = 0; k <= AN; k++) { const a = (k / AN) * Math.PI * 2; row.push(on(track, d.sc + r * Math.cos(a), r * Math.sin(a), 0.07)); uv.push([(k / AN) * 3, (i / RN) * 1.4]); }
+      for (let k = 0; k <= AN; k++) { const a = (k / AN) * Math.PI * 2; row.push(on(track, d.sc + r * Math.cos(a), d.u + r * Math.sin(a), 0.07)); uv.push([(k / AN) * 3, (i / RN) * 1.4]); }
       rings.push(row); uvs.push(uv);
     }
     const tex = waterTex(T.water && track.theme !== 'lava' ? T.water : track.theme === 'lava' ? 0xff5a00 : 0x1f8fe0);
     const water = new THREE.Mesh(strip(rings, uvs), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.92, side: THREE.DoubleSide }));
     water.receiveShadow = true; g.add(water);
-    const hole = local(track, d.sc, 0, surfH(frameAt(track, d.sc), 0) + 0.1);
+    const hole = local(track, d.sc, d.u, surfH(frameAt(track, d.sc), d.u) + 0.1);
     hole.add(new THREE.Mesh(new THREE.CircleGeometry(0.75, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x05060d })));
     hole.add(mesh(new THREE.TorusGeometry(0.78, 0.1, 8, 28).rotateX(Math.PI / 2), std(0xe9f6ff, { roughness: 0.2 })));
     g.add(hole);
     // where it spits them back out
-    const ex = local(track, d.sOut - 0.4, 0, 0.7);
+    const ex = local(track, d.sOut - 0.4, d.u * 0.4, 0.7);
     ex.add(new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.6, 24, 1, true).rotateX(Math.PI / 2), std(0x3b8f5a, { side: THREE.DoubleSide, metalness: 0.2 })));
     ex.add(mesh(new THREE.TorusGeometry(0.9, 0.14, 10, 28), std(0x52c07a), 0, 0, 0.8), mesh(new THREE.CircleGeometry(0.84, 24), new THREE.MeshBasicMaterial({ color: 0x05060d, side: THREE.DoubleSide }), 0, 0, -0.5));
     g.add(shadow(ex));
@@ -174,19 +191,21 @@ export function buildParts(track, g) {
 
   // ---------------- drawbridge ----------------
   for (const d of track.drawbridges) {
-    const f = frameAt(track, d.gap0), len = d.gap1 - d.gap0, W = f.hw + 0.3;
-    const hinge = local(track, d.gap0 - 0.1, 0, 0);
+    const f = frameAt(track, d.gap0), len = d.gap1 - d.gap0, W = f.hw / 2, inner = -d.side; // W: half the drawbridge's own width
+    const hinge = local(track, d.gap0 - 0.1, d.side * (W + 0.05), 0);
     const deck = new THREE.Group();
     const wood = [std(0x9b6b3f), std(0x7c5230)];
     for (let k = 0; k < 10; k++) deck.add(mesh(new THREE.BoxGeometry(W * 2, 0.2, len / 10 - 0.05), wood[k % 2], 0, -0.1, (k + 0.5) * (len / 10) + 0.1));
     for (const x of [-W + 0.1, W - 0.1]) deck.add(mesh(new THREE.BoxGeometry(0.22, 0.4, len), std(0x4a3222), x, 0.1, len / 2 + 0.1));
     hinge.add(deck);
     const stone = std(0x8b8f99, { roughness: 0.9 });
-    for (const x of [-W - 0.75, W + 0.75]) {
-      hinge.add(mesh(new THREE.BoxGeometry(1.2, 6.4, 1.2), stone, x, 2.4, -0.4));
-      hinge.add(mesh(new THREE.ConeGeometry(1.05, 1.5, 4).rotateY(Math.PI / 4), std(T.accent), x, 6.3, -0.4));
+    // a full tower on the bank, a slim one between the lanes
+    const towers = [[-inner * (W + 0.95), 1.2], [inner * (W + 0.12), 0.42]].sort((a, b) => a[0] - b[0]);
+    for (const [x, w] of towers) {
+      hinge.add(mesh(new THREE.BoxGeometry(w, 6.4, w), stone, x, 2.4, -0.4));
+      hinge.add(mesh(new THREE.ConeGeometry(w * 0.88, w * 1.25, 4).rotateY(Math.PI / 4), std(T.accent), x, 5.6 + w * 0.6, -0.4));
     }
-    const lights = [-W - 0.75, W + 0.75].map((x) => { const l = mesh(new THREE.SphereGeometry(0.26, 14, 10), glow(0xff2b2b, 1.6), x, 4.3, -1.05); hinge.add(l); return l; });
+    const lights = towers.map(([x]) => x).map((x) => { const l = mesh(new THREE.SphereGeometry(0.26, 14, 10), glow(0xff2b2b, 1.6), x, 4.3, Math.abs(x) > W + 0.5 ? -1.05 : -0.75); hinge.add(l); return l; });
     const chains = [-W, W].map((x) => { const c = mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), std(0x333844, { metalness: 0.8 }), x, 3, 2); hinge.add(c); return c; });
     g.add(shadow(hinge));
     out.drawbridges.push({ def: d, deck, lights, chains, len, W });
@@ -226,7 +245,7 @@ export function buildParts(track, g) {
 
   // ---------------- DJ turntable ----------------
   for (const d of track.decks) {
-    const base = local(track, d.sc, 0, 0.03);
+    const base = local(track, d.sc, d.u, 0.03);
     const plat = mesh(new THREE.CylinderGeometry(d.R + 0.18, d.R + 0.18, 0.1, 56), std(0xc9ced8, { metalness: 0.85, roughness: 0.25 }), 0, 0.02, 0); base.add(plat);
     const face = new THREE.MeshStandardMaterial({ map: vinylTex(), roughness: 0.28, metalness: 0.1 });
     const rec = new THREE.Group(); rec.add(mesh(new THREE.CylinderGeometry(d.R, d.R, 0.09, 56), [std(0x0b0b10), face, face], 0, 0.1, 0)); base.add(rec);
@@ -234,13 +253,13 @@ export function buildParts(track, g) {
     // tone arm
     const arm = new THREE.Group(); arm.add(mesh(new THREE.CylinderGeometry(0.4, 0.5, 0.7, 18), std(0x33363f, { metalness: 0.6 }), 0, 0.3, 0));
     const rod = mesh(new THREE.CylinderGeometry(0.07, 0.07, 4.4, 8).rotateX(Math.PI / 2), std(0xe8ecf4, { metalness: 0.9, roughness: 0.2 }), 0, 0.75, 2.1); arm.add(rod);
-    arm.add(mesh(new THREE.BoxGeometry(0.4, 0.25, 0.7), std(0xff3d7f), 0, 0.68, 4.3)); arm.position.set(W - 0.4, 0.3, -d.R + 0.3); arm.rotation.y = -0.62; base.add(arm);
+    arm.add(mesh(new THREE.BoxGeometry(0.4, 0.25, 0.7), std(0xff3d7f), 0, 0.68, 4.3)); arm.position.set(d.side * (d.R + 1.05), 0.3, -d.R + 0.3); arm.rotation.y = -0.62 * d.side; base.add(arm);
     // speakers either side
     const cones = [];
     for (const x of [-W - 1.2, W + 1.2]) for (const z of [-2.6, 2.6]) {
       const sp = new THREE.Group(); sp.add(mesh(new THREE.BoxGeometry(1.5, 3, 1.5), std(0x17151f), 0, 1.7, 0));
       for (const [y, r] of [[1.1, 0.55], [2.4, 0.35]]) { const c = mesh(new THREE.CylinderGeometry(r, r * 0.7, 0.18, 22).rotateZ(Math.PI / 2), glow([0xff3d7f, 0x3de1ff][z > 0 ? 1 : 0], 0.6), x > 0 ? -0.78 : 0.78, y, 0); sp.add(c); cones.push(c); }
-      sp.position.set(x, 0.6, z); base.add(sp);
+      sp.position.set(x - d.u, 0.6, z); base.add(sp);
     }
     g.add(shadow(base));
     out.decks.push({ def: d, rec, cones });
@@ -304,7 +323,7 @@ function buildMore(track, g, out) {
 
   // ---------------- slingshot ----------------
   for (const d of track.slings) {
-    const f = frameAt(track, d.sIn), W = f.hw + 0.5, rig = local(track, d.sIn, 0, 0), wood = std(0x8a5a2e), rubber = std(0xe0263c, { roughness: 0.35 });
+    const W = d.W, rig = local(track, d.sIn, d.u, 0), wood = std(0x8a5a2e), rubber = std(0xe0263c, { roughness: 0.35 });
     for (const x of [-W, W]) { rig.add(mesh(new THREE.CylinderGeometry(0.24, 0.32, 3, 12), wood, x, 1.7, 0.3), mesh(new THREE.TorusGeometry(0.3, 0.11, 8, 18).rotateY(Math.PI / 2), rubber, x, 2.3, 0.3)); }
     const cyl = new THREE.CylinderGeometry(0.1, 0.1, 1, 8), bands = [-1, 1].map(() => { const b = new THREE.Mesh(cyl, rubber); rig.add(b); return b; });
     const pouch = mesh(new THREE.BoxGeometry(2.9, 1, 0.18), std(0x5a3a22), 0, 0.75, 0); rig.add(pouch);

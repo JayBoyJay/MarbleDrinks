@@ -92,8 +92,11 @@
   .pausecard { padding: 30px 34px; display: flex; flex-direction: column; gap: 12px; width: min(420px, 90vw); text-align: center; }
   .pausecard .big { font-size: 20px; padding: 14px; }
   .pane { position: absolute; box-shadow: inset 0 0 0 2px rgba(10,6,24,0.9); }
-  .pane span { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(16,12,34,0.8); padding: 4px 12px; border-radius: 99px; font-weight: 800; font-size: 14px; white-space: nowrap; border: 2px solid transparent; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
-  .pane span.small { font-size: 12px; padding: 2px 9px; top: 6px; }
+  .pane .who { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); display: grid; justify-items: start; gap: 4px; }
+  .pane .who b, .pane .who span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 10px; }
+  .pane .who b { background: var(--hot); font-weight: 900; font-size: clamp(17px, 1.9vw, 34px); line-height: 1.15; padding: 3px 13px; }
+  .pane .who span { background: rgba(16,12,34,0.85); font-weight: 800; font-size: clamp(13px, 1.25vw, 22px); padding: 3px 11px; border: 2px solid transparent; }
+  .pane .who.small { left: 7px; top: 7px; gap: 2px; } .pane .who.small b { font-size: clamp(14px, 1.3vw, 23px); padding: 2px 9px; } .pane .who.small span { font-size: clamp(11px, 0.95vw, 17px); padding: 1px 8px; }
   /* compact standings for big races */
   .standings.compact .row { font-size: 12px; padding: 1px 6px; gap: 6px; grid-template-columns: 20px 18px 1fr auto; }
   .standings.compact .row img { width: 16px; height: 16px; }
@@ -239,7 +242,7 @@
       🐌 Last place takes a <b>drink</b><br>
       🐢 Second last takes a <b>sip</b><br>
       <b style="display:inline-block;margin-top:8px">Betting mode</b><br>
-      Back one of 16 marbles, win coins in the phone mini-games, and spend them on power-ups. Stick with the same marble and your coins grow up to <b>3× faster</b>. The best and worst <b>backed</b> marbles settle the drinks. Every <b>fifth race</b> has a twist.<br>
+      Back one of 16 marbles, win coins in the phone mini-games, and spend them on power-ups. Win with a marble and you earn up to <b>3× the coins</b> whenever you back it again. The best and worst <b>backed</b> marbles settle the drinks. Every <b>fifth race</b> has a twist.<br>
       <span class="note">Only phone players count (CPU marbles race but never drink). Water counts — play nice.</span>
     </div>
     <div class="booth">

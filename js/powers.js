@@ -95,9 +95,9 @@ export const TRAILS = {
 export const REACTIONS = ['😂', '🔥', '😱', '👏', '🍺', '💀', '🎉'];
 // Side bets: stakes on offer, and the most one bet can pay.
 export const BET = { stakes: [10, 25, 50], max: 500, slips: 4 };
-// Coins for one passed mini-game, before the loyalty multiplier.
+// Coins for one passed mini-game, before the winner's bonus.
 export const GAME_PAY = 10;
-// Sticking with the same marble race after race: 1st, 2nd, 3rd… race in a row.
+// Win with a marble and you earn faster whenever you back that marble: after 0, 1, 2… wins.
 export const LOYALTY = [1, 1.5, 2, 2.5, 3];
 // Real drinks earn coins once somebody else says they saw it. `wait` is seconds between them.
 export const DRINKS = {

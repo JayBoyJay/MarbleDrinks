@@ -303,10 +303,10 @@ export class RaceSim {
       const grounded = m.h <= 1e-4 && m.vh <= 0;
       let as = 0, au = 0;
       if (grounded) {
-        let mu = ROLL_MU * this.muScale * m.roll, latDamp = 1.1;
+        let mu = ROLL_MU * this.muScale * m.roll, latDamp = 1.1, crawl = 1.2;
         for (const z of this.zones.concat(this.tempZones)) {
           if (m.s < z.s0 || m.s > z.s1 || m.u < z.u0 || m.u > z.u1) continue;
-          if (z.type === 'slow') { if (m.shieldT <= 0 && m.gripT <= 0) { mu += z.mu; latDamp = 3; } }
+          if (z.type === 'slow') { if (m.shieldT <= 0 && m.gripT <= 0) { mu += z.mu; latDamp = 3; crawl = 2.6; } }
           else if (z.type === 'fast') { as += 6.5; latDamp = 0.5; }
           else if (z.type === 'runout') { mu += z.mu; latDamp = 4; }
         }
@@ -325,6 +325,7 @@ export class RaceSim {
         // the curved channel walls push marbles back toward the middle
         au -= GE * 0.95 * surfSlope(prof, m.u);
         if (!m.finished) au += (m.scrambleT > 0 ? -m.steer : m.steer) * STEER_ACC;
+        if (m.vs < crawl && crawl > 2 && !m.finished) as = Math.max(as, 1.5); // slow going, never a standstill
         // track imperfections: gentle wandering so no two races are alike
         au += m.wob * (Math.sin(m.s * 0.83 + m.ph1) * 1.1 + Math.sin(m.s * 2.1 + m.ph2) * 0.55);
       } else {
@@ -402,6 +403,13 @@ export class RaceSim {
         }
       }
 
+      // rails between a part and the open lane beside it
+      for (const w of tr.rails) if (m.s > w.s0 && m.s < w.s1 && m.h < 1.2) {
+        const over = m.u * w.side - (w.u - R - 0.08);
+        if (over > 0.9) m.vu -= w.side * 26 * STEP; // landed on the wrong side: roll back across
+        else if (over > 0) { m.u -= w.side * over; if (m.vu * w.side > 0) m.vu = -m.vu * 0.4; }
+      }
+
       // the ridges between three lanes
       if (prof.tri > 0.3 && m.h < 1) for (const c of [hw * TRI_AT, -hw * TRI_AT]) {
         const dl = 0.18 + R * 0.5, x = m.u - c;
@@ -416,7 +424,7 @@ export class RaceSim {
           const p = this.pegs[k];
           collideCircle(m, p.s, p.u, p.r + R * Math.min(1, m.size), 0, 0.3);
         }
-        for (const p of tr.rocks) if (Math.abs(p.s - m.s) < 1.2 && m.starT <= 0 && m.bigT <= 0) collideCircle(m, p.s, p.u, p.r + R * Math.min(1, m.size), 0, 0.35);
+        for (const p of tr.rocks) if (Math.abs(p.s - m.s) < 1.2 && m.starT <= 0 && m.bigT <= 0) { const was = m.vs; collideCircle(m, p.s, p.u, p.r + R * Math.min(1, m.size), 0, 0.35); if (m.vs < was) m.vs = Math.max(m.vs, Math.min(was, 4.2)); } // a knock sideways, not a dead stop
       }
       // sweeper gates
       if (m.h < 0.7 && m.ghostT <= 0) for (const g of tr.gates) {
@@ -559,7 +567,7 @@ export class RaceSim {
     const floating = m.bubbleT > 0;
     if (this.partsStep2(m, crossed, tough)) return;
 
-    for (const d of tr.pipes) if (crossed(d.sIn)) {
+    for (const d of tr.pipes) if (crossed(d.sIn) && m.u * d.side > -0.5 && m.h < 2) {
       let k = 0; d.us.forEach((u, i) => { if (Math.abs(u - m.u) < Math.abs(d.us[k] - m.u)) k = i; });
       let kind = d.kinds[k];
       if (kind === 'back' && m.sentBack === d) kind = 'slow'; // only cruel once
@@ -568,26 +576,29 @@ export class RaceSim {
       m.hold = { type: 'pipe', t: 0, T: { fast: 0.95, slow: 3.6, back: 1.9 }[kind], def: d, kind, u0: m.u, u: d.us[k], told: false };
       return;
     }
-    for (const d of tr.cannons) if (crossed(d.sIn)) {
+    for (const d of tr.cannons) {
+      // over the canyon with no planks underneath: hop across
+      if (m.s > d.gap0 - 0.4 && m.s < d.gap1 && m.u * d.side > 0.1 && m.h < 0.3) { this.fly(m, { s1: d.gap1 + 2, u1: m.u, peak: 3, T: 0.9, next: () => this.release(m, 7) }); return; }
+      if (m.s < d.sIn || m.s > d.gap0 - 0.4 || m.u * d.side < 0.1 || m.h > 1.5) continue;
       const q = this.queue(d, () => ({ next: 0 }));
       const at = Math.max(t + 0.55, q.next); q.next = at + 0.3;
-      m.s = d.sIn + 0.2;
+      m.s = Math.max(m.s, d.sIn + 0.2);
       m.hold = { type: 'cannon', t: 0, at, def: d }; m.hidden = true;
       return;
     }
-    if (!floating) for (const d of tr.whirls) if (crossed(d.sc - d.R + 0.4)) {
-      const ds = m.s - d.sc, r0 = Math.min(d.R, Math.hypot(ds, m.u));
-      m.hold = { type: 'whirl', t: 0, T: 2 + rnd() * 3, r0, a0: Math.atan2(m.u, ds), def: d }; m.camS = d.sc;
+    // the pool and the record only take marbles that roll onto them
+    const onto = (d, edge) => { const ds = m.s - d.sc, du = m.u - d.u, r0 = Math.hypot(ds, du); return m.h < 0.35 && r0 < d.R - edge ? { r0, a0: Math.atan2(du, ds) } : null; };
+    if (!floating) for (const d of tr.whirls) { const e = onto(d, 0.3); if (!e) continue;
+      m.hold = { type: 'whirl', t: 0, T: 1.1 + rnd() * 2.2, ...e, def: d }; m.camS = m.s;
       this.events.push({ type: 'whirl', id: m.id });
       return;
     }
-    if (!floating) for (const d of tr.decks) if (crossed(d.sc - d.R + 0.4)) {
-      const ds = m.s - d.sc, r0 = Math.min(d.R, Math.hypot(ds, m.u));
-      m.hold = { type: 'spin', t: 0, T: 1.1 + rnd() * 2.1, r0, a0: Math.atan2(m.u, ds), def: d }; m.camS = d.sc;
+    if (!floating) for (const d of tr.decks) { const e = onto(d, 0.3); if (!e) continue;
+      m.hold = { type: 'spin', t: 0, T: 0.5 + rnd() * 1.7, ...e, def: d }; m.camS = m.s;
       this.events.push({ type: 'spin', id: m.id });
       return;
     }
-    if (!floating) for (const d of tr.cuppong) if (crossed(d.s) && m.h < 2.5) {
+    if (!floating) for (const d of tr.cuppong) if (crossed(d.s) && m.h < 2.5 && m.u * d.side > 0) {
       const busy = this.queue(d, () => new Set());
       const free = d.cups.filter((c) => !busy.has(c));
       this.events.push({ type: 'cuplaunch', id: m.id });
@@ -595,9 +606,9 @@ export class RaceSim {
         const c = free[Math.floor(rnd() * free.length)]; busy.add(c);
         this.fly(m, { s1: d.s + c.ds, u1: c.u, h1: 0.35, peak: 3.4, T: 1.05, next: () => {
           this.events.push({ type: 'cup', id: m.id });
-          m.hold = { type: 'cup', t: 0, T: 1.9, done: () => { busy.delete(c); this.fly(m, { s1: d.sOut, u1: c.u * 0.6 + (rnd() - 0.5), h0: 0.35, peak: 2.6, T: 0.9, next: () => this.release(m, 6) }); } };
+          m.hold = { type: 'cup', t: 0, T: 1.9, done: () => { busy.delete(c); this.fly(m, { s1: d.sOut, u1: c.u * 0.7 + (rnd() - 0.5), h0: 0.35, peak: 2.6, T: 0.9, next: () => this.release(m, 6) }); } };
         } });
-      } else this.fly(m, { s1: d.sOut + rnd() * 3, u1: (rnd() - 0.5) * 3.6, peak: 4.4, T: 1.45, next: () => this.release(m, 9 + rnd() * 3) });
+      } else this.fly(m, { s1: d.sOut + rnd() * 3, u1: d.u * 0.7 + (rnd() - 0.5) * 3, peak: 4.4, T: 1.45, next: () => this.release(m, 9 + rnd() * 3) });
       return;
     }
 
@@ -605,10 +616,10 @@ export class RaceSim {
     for (const d of tr.drawbridges) {
       if (m.s < d.gap0 - 3 || m.s > d.gap1) continue;
       const lift = drawbridgeLift(d, t), wall = d.gap0 - 0.2 - R;
-      if (lift <= 0.04) continue;
+      if (lift <= 0.04 || m.u * d.side < -0.1) continue;
       if (m.s > wall + 1.2) { m.vs = Math.max(m.vs, 10); continue; }
       if (m.s > wall) { m.s = wall; if (m.vs > 0) m.vs = -m.vs * 0.2; }
-      m.waitT = 0.5;
+      m.waitT = 0.5; m.vu -= d.side * 5 * STEP; // and shuffle towards the planks
     }
 
     for (const st of tr.stompers) {
@@ -688,8 +699,8 @@ export class RaceSim {
   // returns true when a part has taken hold of the marble
   partsStep2(m, crossed, tough) {
     const tr = this.track, t = this.t, rnd = this.rand;
-    if (m.bubbleT <= 0) for (const d of tr.slings) if (crossed(d.sIn)) {
-      m.s = d.sIn; m.hold = { type: 'sling', t: 0, def: d, u1: (rnd() - 0.5) * 1.6 };
+    if (m.bubbleT <= 0) for (const d of tr.slings) if (crossed(d.sIn) && Math.abs(m.u - d.u) < d.W && m.h < 0.4) {
+      m.s = d.sIn; m.hold = { type: 'sling', t: 0, def: d, u1: d.u + (rnd() - 0.5) * 2 };
       return true;
     }
     for (const d of tr.doors) {
@@ -705,8 +716,8 @@ export class RaceSim {
       if (x.at == null || m.ghostT > 0 || m.h > 0.7) continue;
       const f = t - x.at; if (f < 0.22 || f > 4) continue;
       if (Math.abs(m.s - s) > 0.75 + R) continue;
-      if (f < 0.42) { if (m.u * x.side > -0.3 && Math.abs(m.s - s) < 0.8 && !tough && m.hitCd <= 0) { m.hitCd = 0.6; m.vu -= x.side * 6; m.vs *= 0.6; } } // clipped as it comes down
-      else if (!tough) collideBox(m, s, x.side * 1.25, 0.7, 1.35, 0);
+      if (f < 0.42) { if (m.u * x.side > d.u - 1.5 && Math.abs(m.s - s) < 0.8 && !tough && m.hitCd <= 0) { m.hitCd = 0.6; m.vu -= x.side * 6; m.vs *= 0.6; } } // clipped as it comes down
+      else if (!tough) collideBox(m, s, x.side * d.u, 0.7, 1.35, 0);
     }
     for (const d of tr.coins) {
       if (m.s < d.s - 1 || m.s > d.s + 26 || m.h > 1.1) continue;
@@ -725,7 +736,7 @@ export class RaceSim {
     for (const d of tr.storms) {
       if (tough || m.ghostT > 0 || m.zapT > 0 || m.s < d.s0 - 2 || m.s > d.s1 + 2) continue;
       for (const b of stormBolts(d, t)) if (b.k > 0.6 && b.k < 0.68 && Math.hypot(b.s - m.s, b.u - m.u) < 1.35) {
-        if (m.shieldT > 0) { m.shieldT = 0; this.events.push({ type: 'blocked', id: m.id, by: m.id }); } else { m.zapT = 1.1; this.events.push({ type: 'zap', id: m.id }); }
+        if (m.shieldT > 0) { m.shieldT = 0; this.events.push({ type: 'blocked', id: m.id, by: m.id }); } else { m.zapT = 0.8; this.events.push({ type: 'zap', id: m.id }); }
         break;
       }
     }
@@ -760,39 +771,39 @@ export class RaceSim {
       if (!h.told && h.t > 0.45) { h.told = true; this.events.push({ type: 'pipe', id: m.id, kind: h.kind }); }
       if (k >= 1) this.release(m, h.kind === 'fast' ? 16 : h.kind === 'slow' ? 5 : 0.5, (rnd() - 0.5) * (h.kind === 'back' ? 5 : 1));
     } else if (h.type === 'cannon') {
-      m.u *= 0.9; m.h = 0.6;
+      m.u += (h.def.u - m.u) * 0.1; m.h = 0.6;
       if (this.t >= h.at) {
-        const d = h.def; m.s = d.sIn + 3.2; m.u = 0;
+        const d = h.def; m.s = d.sIn + 3.2; m.u = d.u;
         this.events.push({ type: 'cannon', id: m.id, s: m.s });
-        this.fly(m, { s1: d.sOut + rnd() * 4, u1: (rnd() - 0.5) * 2.8, h0: 3, peak: 5.5, T: 1.5, next: () => this.release(m, 11 + rnd() * 3) });
+        this.fly(m, { s1: d.sOut + rnd() * 4, u1: d.u * 0.6 + (rnd() - 0.5) * 2.8, h0: 3, peak: 5.5, T: 1.5, next: () => this.release(m, 11 + rnd() * 3) });
       }
     } else if (h.type === 'whirl') {
       const d = h.def;
       const r = h.r0 + (0.55 - h.r0) * Math.pow(k, 1.4);
       h.a = (h.a ?? h.a0) + d.dir * (2.4 + 6 * k) * dt;
-      m.s = d.sc + r * Math.cos(h.a); m.u = r * Math.sin(h.a); m.h = 0;
+      m.s = d.sc + r * Math.cos(h.a); m.u = d.u + r * Math.sin(h.a); m.h = 0; m.camS += (d.sc - m.camS) * Math.min(1, dt * 3);
       if (k >= 1) { m.hold = { type: 'drain', t: 0, T: 0.7, def: d }; m.hidden = true; }
     } else if (h.type === 'drain') {
-      const d = h.def; m.camS = d.sc + (d.sOut - d.sc) * k; m.s = m.camS; m.u = 0; m.h = 0;
+      const d = h.def; m.camS = d.sc + (d.sOut - d.sc) * k; m.s = m.camS; m.u = d.u * (1 - 0.6 * k); m.h = 0;
       if (k >= 1) { this.release(m, 9 + rnd() * 3, (rnd() - 0.5) * 3); this.events.push({ type: 'drain', id: m.id }); }
     } else if (h.type === 'spin') {
-      const d = h.def, r = h.r0 + (3 - h.r0) * k;
+      const d = h.def, r = h.r0 + (2.6 - h.r0) * k;
       h.a = (h.a ?? h.a0) + d.omega * Math.min(1, h.t * 2.5) * dt;
-      m.s = d.sc + r * Math.cos(h.a); m.u = r * Math.sin(h.a); m.h = 0.12;
+      m.s = d.sc + r * Math.cos(h.a); m.u = d.u + r * Math.sin(h.a); m.h = 0.12; m.camS += (d.sc - m.camS) * Math.min(1, dt * 3);
       if (k >= 1) {
         this.events.push({ type: 'fling', id: m.id });
-        this.fly(m, { s1: d.sOut + rnd() * 6, u1: (rnd() - 0.5) * 3.4, peak: 2.2, T: 0.95, next: () => this.release(m, 7 + rnd() * 6) });
+        this.fly(m, { s1: d.sOut + rnd() * 6, u1: d.u * 0.5 + (rnd() - 0.5) * 3, peak: 2.2, T: 0.95, next: () => this.release(m, 7 + rnd() * 6) });
       }
     } else if (h.type === 'sling') {
       const d = h.def; m.s = d.sIn - 2.6 * slingPull(d, this.t); m.u += (h.u1 - m.u) * Math.min(1, dt * 4); m.h = 0.1;
       if (h.t > 0.25 && slingFires(d, this.t, dt * 1.5)) {
         this.events.push({ type: 'sling', id: m.id });
-        this.fly(m, { s1: d.sOut + rnd() * 8, u1: (rnd() - 0.5) * 3.6, peak: 2.4, T: 1.15, next: () => this.release(m, 14 + rnd() * 3) });
+        this.fly(m, { s1: d.sOut + rnd() * 8, u1: d.u * 0.6 + (rnd() - 0.5) * 3, peak: 2.4, T: 1.15, next: () => this.release(m, 14 + rnd() * 3) });
       }
     } else if (h.type === 'fall') { // down the trapdoor, back up through the floor further back
       const d = h.def;
       if (k < 0.3) m.h = -2.4 * (k / 0.3) ** 2;
-      else { m.hidden = true; const q = (k - 0.3) / 0.7; m.s = h.s0 + (d.sBack - h.s0) * q; m.u = d.u * 0.4; m.h = 0; }
+      else { m.hidden = true; const q = (k - 0.3) / 0.7; m.s = h.s0 + (d.sBack - h.s0) * q; m.u = d.u * 0.5; m.h = 0; }
       if (k >= 1) { this.release(m, 4.5); m.vh = 4.6 * Math.sqrt(this.gravity); m.h = 0.01; this.events.push({ type: 'popup', id: m.id }); }
     } else if (h.type === 'cup') {
       m.h = 0.35 + 0.05 * Math.sin(h.t * 22);

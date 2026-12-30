@@ -55,8 +55,9 @@
 .ccell { position: absolute; left: 0; top: 0; bottom: 0; box-shadow: inset 2px 0 0 #0d0a1e, inset -2px 0 0 #0d0a1e, inset 0 -5px 0 var(--c); display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 11px; background: linear-gradient(to top, rgba(10,6,24,0.82), transparent 38%); will-change: transform; }
 .ccell b { font-size: clamp(20px, 2.5vw, 38px); font-weight: 900; font-style: italic; line-height: 0.95; }
 .ccell b.p1 { color: var(--gold); }
-.ccell span { font-weight: 800; font-size: clamp(12px, 1.15vw, 18px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ccell i { margin-left: auto; font-style: normal; font-weight: 800; font-size: clamp(11px, 1vw, 16px); background: var(--hot); padding: 3px 9px; border-radius: 99px; white-space: nowrap; max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+.ccell span { font-weight: 800; font-size: clamp(13px, 1.3vw, 23px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* player's name top left, place and marble bottom left */
+.ccell .pl { position: absolute; left: 10px; top: 9px; max-width: calc(100% - 20px); font-style: normal; font-weight: 900; font-size: clamp(15px, 1.55vw, 28px); line-height: 1.15; background: var(--hot); padding: 2px 11px; border-radius: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #hud.car .tl { top: calc(25% + 18px); }
 #hud.car .timer { top: calc(25% + 18px); }
 #hud.car .pausebtn { top: calc(25% + 24px); }

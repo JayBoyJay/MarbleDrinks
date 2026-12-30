@@ -147,7 +147,7 @@ export function surfH(sm, u) {
   // two low ridges make three lanes
   if (sm.tri > 0.02) { const d = Math.abs(a - hw * TRI_AT); if (d < 0.62) { const k = d / 0.62; h = Math.max(h, 1.05 * (1 - k * k) * Math.min(1, sm.tri * 1.4)); } }
   // a round bowl sunk into the floor (the whirlpool)
-  if (sm.bowlR) { const q = (sm.bowlD * sm.bowlD + u * u) / (sm.bowlR * sm.bowlR); if (q < 1) h -= sm.bowlH * (1 - q); }
+  if (sm.bowlR) { const v = u - (sm.bowlU || 0), q = (sm.bowlD * sm.bowlD + v * v) / (sm.bowlR * sm.bowlR); if (q < 1) h -= sm.bowlH * (1 - q); }
   return h + (sm.ramp || 0);
 }
 
@@ -212,8 +212,10 @@ const MODULES = {
     const flat = (s) => smooth01((s - 2) / 4) * (1 - smooth01((s - 30) / 4));
     return { pieces: [{ len, turn: r() * 14 * dir, slope: 3.5, hw, flat, bridge: [7, 29] }], feats: { bridges: [{ s0: 7, s1: 29 }] } };
   } },
-  sandtrap: { label: 'Trap', make() {
-    return { pieces: [{ len: 26, turn: 0, slope: 8.5 }], feats: { zones: [{ s0: 6, s1: 19, type: 'slow' }] } };
+  sandtrap: { label: 'Trap', make(r) {
+    // a clear strip down one side for anybody who finds it
+    const side = r() < 0.5 ? 1 : -1;
+    return { pieces: [{ len: 28, turn: 0, slope: 8.5, hw: (s) => BASE_HW + 1 * smooth01(s / 6) * (1 - smooth01((s - 21) / 6)) }], feats: { zones: [{ s0: 6, s1: 19, type: 'slow', u0: side > 0 ? -9 : -0.9, u1: side > 0 ? 0.9 : 9 }] } };
   } },
   humps: { label: 'Speed Humps', make() {
     return { pieces: [{ len: 26, turn: 0, slope: 9 }], feats: { bumps: [6, 11, 16, 21].map((s) => ({ s })) } };
@@ -227,7 +229,7 @@ const MODULES = {
   gates: { label: 'Sweeper Alley', make(r, dir) {
     const g = [];
     for (const s of [8, 15, 22]) g.push({ s, w: 1.2, d: 0.55, speed: 1.1 + r() * 0.8, phase: r() * 6.28 });
-    return { pieces: [{ len: 29, turn: r() * 18 * dir, slope: 7.5 }], feats: { gates: g } };
+    return { pieces: [{ len: 31, turn: r() * 18 * dir, slope: 7.5, hw: (s) => BASE_HW + 1.7 * smooth01(s / 6) * (1 - smooth01((s - 24) / 6)), flat: (s) => 0.6 * smooth01(s / 6) * (1 - smooth01((s - 24) / 6)) }], feats: { gates: g } };
   } },
   plunge: { label: 'The Plunge', make() {
     return { pieces: [{ len: 5, turn: 0, slope: 6 }, { len: 14, turn: 0, slope: 21 }, { len: 8, turn: 0, slope: 4 }] };
@@ -249,7 +251,8 @@ Object.assign(MODULES, {
   windmill: { label: 'The Windmill', make(r, dir) {
     // a big spinning bar right across the channel
     const w = [{ s: 14, len: BASE_HW - 0.5, omega: (1.3 + r() * 0.6) * (r() < 0.5 ? 1 : -1), phase: r() * 6.28 }, { s: 26, len: BASE_HW - 0.5, omega: (1.0 + r() * 0.6) * (r() < 0.5 ? 1 : -1), phase: r() * 6.28 }];
-    return { pieces: [{ len: 34, turn: r() * 10 * dir, slope: 8 }], feats: { windmills: w } };
+    // wider than the bar is long, so there's room to slip round the ends
+    return { pieces: [{ len: 36, turn: r() * 10 * dir, slope: 8, hw: (s) => BASE_HW + 2.3 * smooth01((s - 1) / 8) * (1 - smooth01((s - 29) / 7)), flat: (s) => 0.85 * smooth01((s - 1) / 8) * (1 - smooth01((s - 29) / 7)) }], feats: { windmills: w } };
   } },
   portal: { label: 'Portal Shortcut', make(r, dir) {
     // one half of the channel has a portal that jumps marbles 24 m ahead
@@ -281,47 +284,58 @@ Object.assign(MODULES, {
 // ---------- party modules ----------
 // Several of these take hold of a marble for a moment (a pipe, a cannon, a cup…);
 // js/host/sim.js moves held marbles along a script and then lets them go.
+//
+// Anything that holds a marble up sits on one side of a wide stretch (`side`: +1
+// left, -1 right) and leaves the other side open, so there's always a way past.
+// A `rail` keeps the two apart; `planks` carry the open lane over a gap.
+const sideOf = (r) => (r() < 0.5 ? 1 : -1);
+const flatten = (k, a, b, c, d) => (s) => k * smooth01((s - a) / (b - a)) * (1 - smooth01((s - c) / (d - c)));
+const lane = (side, a, b) => (side > 0 ? { u0: a, u1: b } : { u0: -b, u1: -a }); // a..b metres towards `side`
 const widen = (W, a, b, c, d) => (s) => BASE_HW + (W - BASE_HW) * smooth01((s - a) / (b - a)) * (1 - smooth01((s - c) / (d - c)));
 Object.assign(MODULES, {
   pipes: { label: 'Mystery Pipes', make(r) {
     // three pipes: one quick, one slow, one spits you out behind. Shuffled per track.
     const kinds = ['fast', 'slow', 'back'];
-    shuffle(kinds, r);
+    shuffle(kinds, r); const side = sideOf(r);
     return {
-      pieces: [{ len: 50, turn: 0, slope: 6.5, hw: widen(4.2, 2, 9, 39, 47) }],
-      feats: { pipes: [{ sIn: 16, sOut: 37, sBack: 6, us: [2.75, 0, -2.75], kinds }], nopick: [{ s0: 2, s1: 42 }] },
+      pieces: [{ len: 52, turn: 0, slope: 6.5, hw: widen(6, 1, 10, 40, 50), flat: flatten(0.75, 2, 10, 38, 48) }],
+      feats: { pipes: [{ sIn: 16, sOut: 37, sBack: 6, side, us: [4.7, 2.6, 0.5].map((u) => u * side), kinds }], rails: [{ s0: 16, s1: 37, side, u: -0.5 }], nopick: [{ s0: 2, s1: 44 }] },
     };
   } },
-  cannon: { label: 'The Cannon', make() {
+  cannon: { label: 'The Cannon', make(r) {
+    // fly over the canyon, or take the plank bridge beside it
+    const side = sideOf(r);
     return {
-      pieces: [{ len: 54, turn: 0, slope: 6, gap: [14, 34], noRamp: true }],
-      feats: { cannons: [{ sIn: 9, sOut: 38, gap0: 14, gap1: 34 }], nopick: [{ s0: 3, s1: 44 }] },
+      pieces: [{ len: 54, turn: 0, slope: 6, gap: [14, 34], noRamp: true, hw: widen(4.8, 1, 8, 40, 51), flat: flatten(1, 6, 13, 35, 42) }],
+      feats: { cannons: [{ sIn: 9, sOut: 38, gap0: 14, gap1: 34, side, u: side * 2.4 }], planks: [{ s0: 14, s1: 34, side: -side, a: 0.1, b: 4.8 }], rails: [{ s0: 12, s1: 34, side, u: -0.1 }], nopick: [{ s0: 3, s1: 46 }] },
     };
   } },
   stompers: { label: 'The Stompers', make(r, dir) {
     const st = [];
-    [8, 16, 24].forEach((s, k) => st.push({ s, u: (k % 2 ? -1 : 1) * dir * 1.15, w: 2.9, d: 1.8, period: 2.5 + r() * 0.5, phase: r() * 3 }));
-    return { pieces: [{ len: 33, turn: r() * 8 * dir, slope: 7.5 }], feats: { stompers: st, nopick: [{ s0: 6, s1: 26 }] } };
+    [8, 16, 24].forEach((s, k) => st.push({ s, u: (k % 2 ? -1 : 1) * dir * 1.75, w: 3.1, d: 1.8, period: 2.5 + r() * 0.5, phase: r() * 3 }));
+    return { pieces: [{ len: 34, turn: r() * 8 * dir, slope: 7.5, hw: widen(3.9, 0, 6, 27, 33), flat: flatten(0.6, 0, 6, 27, 33) }], feats: { stompers: st, nopick: [{ s0: 6, s1: 26 }] } };
   } },
-  cups: { label: 'Cup Pong', make() {
-    // a launch ramp, then a rack of six giant cups to clear
-    const cups = [{ ds: 9, u: 0 }, { ds: 11.4, u: 1.25 }, { ds: 11.4, u: -1.25 }, { ds: 13.8, u: 2.5 }, { ds: 13.8, u: 0 }, { ds: 13.8, u: -2.5 }];
+  cups: { label: 'Cup Pong', make(r) {
+    // a launch ramp, then a rack of six giant cups to clear. Or roll round the outside
+    const side = sideOf(r), c = side * 3.05, cups = [{ ds: 9, u: c }, { ds: 11, u: c + 1.02 }, { ds: 11, u: c - 1.02 }, { ds: 13, u: c + 2.04 }, { ds: 13, u: c }, { ds: 13, u: c - 2.04 }];
     return {
-      pieces: [{ len: 46, turn: 0, slope: 6.5, hw: widen(4.1, 8, 15, 30, 40) }],
-      feats: { cuppong: [{ s: 11, sOut: 31, cups }], zones: [{ s0: 4, s1: 10, type: 'fast' }], nopick: [{ s0: 2, s1: 36 }] },
+      pieces: [{ len: 48, turn: 0, slope: 6.5, hw: widen(6.1, 1, 9, 32, 45), flat: flatten(0.75, 2, 9, 32, 44) }],
+      feats: { cuppong: [{ s: 11, sOut: 31, side, u: c, cups }], rails: [{ s0: 11, s1: 27, side, u: 0 }], zones: [{ s0: 5, s1: 10, type: 'fast', ...lane(side, 0.2, 9) }], nopick: [{ s0: 2, s1: 36 }] },
     };
   } },
   whirl: { label: 'The Whirlpool', make(r) {
+    const side = sideOf(r), u = side * 3.1;
     return {
-      pieces: [{ len: 40, turn: 0, slope: 4.5, hw: widen(5.2, 1, 7, 18, 25), bowl: { s: 12.5, R: 4.7, h: 2.1 } }],
-      feats: { whirls: [{ sc: 12.5, R: 4.7, sOut: 26, dir: r() < 0.5 ? 1 : -1 }], nopick: [{ s0: 2, s1: 30 }] },
+      pieces: [{ len: 42, turn: 0, slope: 5, hw: widen(7.3, 0, 8, 19, 32), flat: flatten(0.85, 0, 8, 20, 32), bowl: { s: 13.5, R: 3.6, h: 1.8, u } }],
+      feats: { whirls: [{ sc: 13.5, R: 3.6, u, side, sOut: 27, dir: r() < 0.5 ? 1 : -1 }], nopick: [{ s0: 2, s1: 30 }] },
     };
   } },
   drawbridge: { label: 'The Drawbridge', make(r) {
-    const flat = (s) => smooth01((s - 11) / 5) * (1 - smooth01((s - 24) / 5));
+    // the drawbridge is the quick way when it's down; the muddy planks are always open
+    const side = sideOf(r);
     return {
-      pieces: [{ len: 36, turn: 0, slope: 6, gap: [17, 23], noRamp: true, flat }],
-      feats: { drawbridges: [{ s: 17, gap0: 17, gap1: 23, period: 8, phase: r() * 8 }], nopick: [{ s0: 10, s1: 26 }] },
+      pieces: [{ len: 37, turn: 0, slope: 6, gap: [17, 23], noRamp: true, hw: widen(4.7, 2, 10, 26, 36), flat: flatten(1, 8, 16, 24, 31) }],
+      feats: { drawbridges: [{ s: 17, gap0: 17, gap1: 23, side, period: 8, phase: r() * 8 }], planks: [{ s0: 17, s1: 23, side: -side, a: 0.1, b: 4.7 }], rails: [{ s0: 16.8, s1: 23, side, u: -0.1 }], zones: [{ s0: 11, s1: 15.5, type: 'slow', ...lane(-side, 0.4, 9) }], nopick: [{ s0: 10, s1: 26 }] },
     };
   } },
   belts: { label: 'Conveyor Belts', make(r, dir) {
@@ -338,13 +352,13 @@ Object.assign(MODULES, {
   wreckers: { label: 'Wrecking Balls', make(r, dir) {
     const w = [];
     for (const s of [8, 16, 24]) w.push({ s, L: 5.2, amp: 0.6, speed: 1.7 + r() * 0.5, phase: r() * 6.28, r: 0.85 });
-    return { pieces: [{ len: 33, turn: r() * 8 * dir, slope: 7.5 }], feats: { wreckers: w, nopick: [{ s0: 6, s1: 26 }] } };
+    return { pieces: [{ len: 34, turn: r() * 8 * dir, slope: 7.5, hw: widen(4.6, 0, 6, 27, 33), flat: flatten(0.6, 0, 6, 27, 33) }], feats: { wreckers: w, nopick: [{ s0: 6, s1: 26 }] } };
   } },
   turntable: { label: 'DJ Turntable', make(r) {
-    const flat = (s) => smooth01((s - 3) / 4) * (1 - smooth01((s - 19) / 5));
+    const side = sideOf(r);
     return {
-      pieces: [{ len: 44, turn: 0, slope: 4.5, hw: widen(5.2, 1, 7, 18, 26), flat }],
-      feats: { decks: [{ sc: 12.5, R: 4.5, sOut: 26, omega: (r() < 0.5 ? 1 : -1) * 4.4 }], nopick: [{ s0: 2, s1: 34 }] },
+      pieces: [{ len: 45, turn: 0, slope: 5, hw: widen(7.3, 0, 8, 20, 33), flat: flatten(1, 1, 8, 20, 32) }],
+      feats: { decks: [{ sc: 13.5, R: 3.6, u: side * 3.2, side, sOut: 27, omega: (r() < 0.5 ? 1 : -1) * 4.4 }], nopick: [{ s0: 2, s1: 34 }] },
     };
   } },
   geysers: { label: 'Geyser Field', make(r, dir) {
@@ -366,12 +380,13 @@ Object.assign(MODULES, {
     return { pieces: [{ len: 36, turn: 0, slope: 8 }], feats: { tunnels: [{ s0: 6, s1: 29, dir: r() < 0.5 ? 1 : -1, omega: 2.2 }], nopick: [{ s0: 4, s1: 31 }] } };
   } },
   sling: { label: 'The Slingshot', make(r) {
-    return { pieces: [{ len: 50, turn: 0, slope: 6.5 }], feats: { slings: [{ sIn: 10, sOut: 33, period: 2.6, phase: r() * 2.6 }], nopick: [{ s0: 4, s1: 42 }] } };
+    const side = sideOf(r);
+    return { pieces: [{ len: 52, turn: 0, slope: 6.5, hw: widen(5.4, 0, 8, 36, 49), flat: flatten(0.8, 1, 8, 34, 48) }], feats: { slings: [{ sIn: 11, sOut: 33, side, u: side * 2.65, W: 2.45, period: 2.3, phase: r() * 2.3 }], nopick: [{ s0: 4, s1: 42 }] } };
   } },
   trapdoors: { label: 'Trapdoors', make(r) {
     const d = [];
-    [[11, 1.15], [16.5, -1.15], [22, 1.15], [27.5, -1.15]].forEach(([s, u]) => d.push({ s, u, w: 2.2, d: 2.6, period: 3.1 + r() * 0.6, phase: r() * 3, sBack: s - 9 }));
-    return { pieces: [{ len: 36, turn: 0, slope: 7.5 }], feats: { doors: d, nopick: [{ s0: 8, s1: 30 }] } };
+    [[11, 1.75], [16.5, -1.75], [22, 1.75], [27.5, -1.75]].forEach(([s, u]) => d.push({ s, u, w: 2.6, d: 2.6, period: 3.1 + r() * 0.6, phase: r() * 3, sBack: s - 6.5 }));
+    return { pieces: [{ len: 37, turn: 0, slope: 7.5, hw: widen(3.9, 1, 8, 30, 36), flat: flatten(0.6, 1, 8, 30, 36) }], feats: { doors: d, nopick: [{ s0: 8, s1: 30 }] } };
   } },
   seesaw: { label: 'Seesaw Bridge', make() {
     const flat = (s) => smooth01((s - 3) / 5) * (1 - smooth01((s - 28) / 5));
@@ -380,7 +395,7 @@ Object.assign(MODULES, {
   dominoes: { label: 'Domino Run', make(r, dir) {
     const list = [];
     for (let k = 0; k < 6; k++) list.push({ ds: k * 4, side: (k % 2 ? -1 : 1) * dir });
-    return { pieces: [{ len: 36, turn: 0, slope: 8 }], feats: { dominoes: [{ s: 7, list }], nopick: [{ s0: 4, s1: 30 }] } };
+    return { pieces: [{ len: 37, turn: 0, slope: 8, hw: widen(4.6, 0, 6, 29, 36), flat: flatten(0.75, 0, 6, 29, 36) }], feats: { dominoes: [{ s: 7, list, u: 3.1 }], nopick: [{ s0: 4, s1: 30 }] } };
   } },
   coinrush: { label: 'Coin Rush', make(r, dir) {
     // three winding lines of coins
@@ -393,7 +408,7 @@ Object.assign(MODULES, {
     return { pieces: [{ len: 36, turn: 0, slope: 7, hw: widen(3.7, 3, 10, 23, 31), div }], feats: { luckies: [{ s: 18, good: r() < 0.5 ? 1 : -1 }], split: [{ s0: 8, s1: 28 }], nopick: [{ s0: 5, s1: 30 }] } };
   } },
   storm: { label: 'Lightning Storm', make(r, dir) {
-    return { pieces: [{ len: 40, turn: r() * 14 * dir, slope: 7.5 }], feats: { storms: [{ s0: 6, s1: 34, seed: Math.floor(r() * 1e6), beat: 1.05 }], nopick: [{ s0: 4, s1: 36 }] } };
+    return { pieces: [{ len: 40, turn: r() * 14 * dir, slope: 7.5, hw: widen(4.3, 1, 7, 33, 39), flat: flatten(0.6, 1, 7, 33, 39) }], feats: { storms: [{ s0: 6, s1: 34, seed: Math.floor(r() * 1e6), beat: 1.05 }], nopick: [{ s0: 4, s1: 36 }] } };
   } },
   bananas: { label: 'Banana Peels', make(r, dir) {
     const b = [];
@@ -410,9 +425,9 @@ Object.assign(MODULES, {
 
   cave: { label: 'Glow Cave', make(r, dir) {
     const rocks = [];
-    for (let s = 11, k = 0; s < 38; s += 3.6, k++) rocks.push({ s: s + r() * 0.8, u: (k % 3 === 0 ? 0 : k % 3 === 1 ? 1.35 : -1.35) + (r() - 0.5) * 0.5, r: 0.42 });
+    for (let s = 11, k = 0; s < 38; s += 4.7, k++) rocks.push({ s: s + r() * 0.8, u: (k % 3 === 0 ? 0 : k % 3 === 1 ? 2.3 : -2.3) + (r() - 0.5) * 0.6, r: 0.42 });
     const dark = (s) => smooth01((s - 4) / 4) * (1 - smooth01((s - 40) / 4));
-    return { pieces: [{ len: 47, turn: (10 + r() * 22) * dir, slope: 9.5, hw: widen(3.1, 2, 8, 38, 45), dark }], feats: { caves: [{ s0: 6, s1: 41 }], rocks, nopick: [{ s0: 4, s1: 43 }] } };
+    return { pieces: [{ len: 47, turn: (10 + r() * 22) * dir, slope: 9.5, hw: widen(4.6, 1, 9, 37, 46), flat: flatten(0.7, 1, 9, 37, 46), dark }], feats: { caves: [{ s0: 6, s1: 41 }], rocks, nopick: [{ s0: 4, s1: 43 }] } };
   } },
   rink: { label: 'Ice Rink', make(r) {
     const flat = (s) => 0.94 * smooth01((s - 2) / 5) * (1 - smooth01((s - 38) / 6));
@@ -555,7 +570,7 @@ function buildOnce(seed, themeKey, lengthKey, banned = []) {
   const st = { x: 0, z: 0, yaw: 0, s: 0 };
   const placed = [];   // coarse points of everything laid so far
   const pieces = [];
-  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], windmills: [], portals: [], tramps: [], pipes: [], cannons: [], stompers: [], cuppong: [], whirls: [], drawbridges: [], belts: [], wreckers: [], decks: [], geysers: [], fans: [], tunnels: [], slings: [], doors: [], seesaws: [], dominoes: [], coins: [], luckies: [], storms: [], peels: [], discos: [], magnets: [], steps: [], flumes: [], caves: [], rocks: [], rinks: [], sways: [], logs: [], nopick: [] };
+  const featuresAll = { pegs: [], bumps: [], zones: [], jumps: [], gates: [], bridges: [], split: [], windmills: [], portals: [], tramps: [], pipes: [], cannons: [], stompers: [], cuppong: [], whirls: [], drawbridges: [], belts: [], wreckers: [], decks: [], geysers: [], fans: [], tunnels: [], slings: [], doors: [], seesaws: [], dominoes: [], coins: [], luckies: [], storms: [], peels: [], discos: [], magnets: [], steps: [], flumes: [], caves: [], rocks: [], rails: [], planks: [], rinks: [], sways: [], logs: [], nopick: [] };
   const sections = [];
 
   // lay a module only if it keeps clear of the track already laid
@@ -681,7 +696,7 @@ function sampleTrack(pieces, length) {
     dark[i] = p.dark ? p.dark(ls) : 0;
     if (p.lift) ramp[i] = p.lift(ls);
     if (p.bridge && ls >= p.bridge[0] && ls <= p.bridge[1]) bridge[i] = 1;
-    if (p.bowl && Math.abs(ls - p.bowl.s) <= p.bowl.R + 0.5) bowl[i] = { D: ls - p.bowl.s, R: p.bowl.R, H: p.bowl.h };
+    if (p.bowl && Math.abs(ls - p.bowl.s) <= p.bowl.R + 0.5) bowl[i] = { D: ls - p.bowl.s, R: p.bowl.R, H: p.bowl.h, U: p.bowl.u || 0 };
     if (p.gap) {
       if (ls >= p.gap[0] && ls < p.gap[1]) gap[i] = 1;
       // a sand kicker in front of the gap
@@ -702,7 +717,7 @@ function sampleTrack(pieces, length) {
     // up = forward x left
     let ux = fy * lz - fz * ly, uy = fz * lx - fx * lz, uz = fx * ly - fy * lx;
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
-    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], deep: deep[i], tri: tri[i], dark: dark[i], bridge: bridge[i], gap: gap[i], bowlD: bowl[i]?.D || 0, bowlR: bowl[i]?.R || 0, bowlH: bowl[i]?.H || 0 };
+    samples[i] = { s: i * DS, x, y, z, fx, fy, fz, lx, ly, lz, ux, uy, uz, slope: a, kappa: k, bank, hw: hw[i], div: div[i], flat: flat[i], ramp: ramp[i], deep: deep[i], tri: tri[i], dark: dark[i], bridge: bridge[i], gap: gap[i], bowlD: bowl[i]?.D || 0, bowlR: bowl[i]?.R || 0, bowlH: bowl[i]?.H || 0, bowlU: bowl[i]?.U || 0 };
     yaw += k * DS;
     x += fx * DS; y += fy * DS; z += fz * DS;
   }
@@ -762,7 +777,7 @@ export function frameAt(track, s) {
     f: [L('fx'), L('fy'), L('fz')], l: [L('lx'), L('ly'), L('lz')], u: [L('ux'), L('uy'), L('uz')],
     slope: L('slope'), kappa: L('kappa'), hw: L('hw'), div: L('div'), bank: L('bank'), flat: L('flat'), ramp: L('ramp'), deep: L('deep'), tri: L('tri'),
     bridge: a.bridge, gap: a.gap && b.gap,
-    bowlD: L('bowlD'), bowlR: a.bowlR && b.bowlR ? a.bowlR : 0, bowlH: a.bowlH,
+    bowlD: L('bowlD'), bowlR: a.bowlR && b.bowlR ? a.bowlR : 0, bowlH: a.bowlH, bowlU: a.bowlU,
   };
 }
 
