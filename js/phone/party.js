@@ -1,6 +1,7 @@
 // Betting mode on the phone: the tab bar, picking a marble, mini-games, the
 // shop, side bets, stats and bribes. The race tab itself (map, countdown, results) lives in
 // play.html, which hands over here for everything else.
+import { soon } from './soon.js';
 import { SKIN_BY_ID, skinPreview, isCustomSkin, hasCustomSkin } from '../skins.js';
 import { POWERS, PRICES, SHOP_ONLY, DRINKS, GAME_PAY, TRAILS, BET, REACTIONS } from '../powers.js';
 import { GAMES, GAME_IDS, createPlayer } from './games.js';
@@ -79,10 +80,13 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
 
   // ---------------- pick a marble ----------------
   function renderDraft() {
-    showSection('s-draft'); dock(null);
-    const D = v.draft, B = v.bet;
+    showSection('s-draft');
+    const D = v.draft, B = v.bet, my = D.field.find((m) => m.id === D.mine);
+    if (!my) dock(null); else if (D.locked) dock('🔒 LOCKED IN', 'ready-on', () => { send({ t: 'lock', v: false }); buzz(15); });
+    else dock(`LOCK IN ${my.name.toUpperCase()}`, 'primary lockin', () => { send({ t: 'lock', v: true }); buzz([20, 40, 60]); });
+    $('dHelp').textContent = !my ? 'Tap a marble to choose it, then lock it in.' : D.locked ? 'You’re set. The race starts once everybody has. Tap the green button to change your mind.' : 'Lock it in to start sooner, or tap another to switch.';
     $('dTime').textContent = D.t; $('dTime').classList.toggle('hurry', D.t < 8);
-    const sig = JSON.stringify([D.field, D.mine, B.last, B.bonus, thumbs.size]);
+    const sig = JSON.stringify([D.field, D.mine, D.locked, B.last, B.bonus, thumbs.size]);
     if (sig === draftSig) return; draftSig = sig;
     // up top: the best marble you have a bonus on, or else the one you backed last
     const free = D.field.filter((m) => !m.owner || m.id === D.mine), bonus = (m) => B.bonus[m.id] || 1;
@@ -95,13 +99,14 @@ export function createPartyPhone({ send, buzz, showSection, dock, rerender }) {
       st.querySelector('small').textContent = x > 1 ? 'You’ve won with it, so it pays you more' : 'Win with it to earn ×1.5 on it from then on'; st.querySelector('em').textContent = x > 1 ? '×' + x : '';
       st.onclick = () => { send({ t: 'claim', id: again.id }); buzz(25); };
     }
+    $('s-draft').classList.toggle('locked', !!D.locked); st.disabled = !!D.locked;
     const g = $('dGrid'); g.textContent = '';
     for (const m of D.field) {
       const mine = m.id === D.mine, c = make('button', 'mcard' + (mine ? ' mine' : m.owner ? ' gone' : ''));
       c.innerHTML = '<img alt=""><div><b></b><small></small></div>'; if (bonus(m) > 1) c.append(make('em', 'bon', '×' + bonus(m)));
-      c.querySelector('img').src = pic(m.skin); c.querySelector('b').textContent = m.name;
-      c.querySelector('small').textContent = mine ? 'Yours. Tap to drop' : m.owner ? m.owner : m.form.length ? 'Last ' + m.form.slice(0, 4).join('·') : m.by ? 'by ' + m.by : 'New';
-      c.disabled = !!m.owner && !mine; c.onclick = () => { send({ t: 'claim', id: m.id }); buzz(25); };
+      soon(() => { if (c.isConnected) c.querySelector('img').src = pic(m.skin); }); c.querySelector('b').textContent = m.name;
+      c.querySelector('small').textContent = mine ? (D.locked ? '🔒 Locked in' : 'Your pick') : m.owner ? (m.lock ? '🔒 ' : '') + m.owner : m.form.length ? 'Last ' + m.form.slice(0, 4).join('·') : m.by ? 'by ' + m.by : 'New';
+      c.disabled = (!!m.owner && !mine) || !!D.locked; c.onclick = () => { send({ t: 'claim', id: m.id }); buzz(25); };
       g.appendChild(c);
     }
     $('dDesign').textContent = B.design ? `🎨 Change my marble (${B.design.name})` : '🎨 Design my own marble';

@@ -350,11 +350,14 @@ export class World {
 
   clearMarbles() {
     for (const m of this.marbles.values()) if (m.bubble) { this.scene.remove(m.bubble); m.bubble.geometry.dispose(); m.bubble.material.dispose(); }
-    for (const m of this.marbles.values()) if (m.hat) { this.scene.remove(m.hat); m.hat.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
+    for (const m of this.marbles.values()) if (m.hat) this.scene.remove(m.hat); // toppers share their parts, so there's nothing to throw away
     this.syncTempZones([]);
     for (const m of this.marbles.values()) { this.scene.remove(m.mesh); this.scene.remove(m.label); m.mesh.geometry.dispose(); m.mesh.material.map?.dispose(); m.mesh.material.dispose(); m.label.material.map.dispose(); m.label.material.dispose(); }
     this.marbles.clear();
   }
+
+  // paint the next race's marbles and build their toppers while everyone's still choosing
+  prepare(list) { list.forEach((e, i) => setTimeout(() => { skinCanvas(e.skin, 512); if (e.hat && e.hat !== 'none') makeHat(e.hat); }, 700 + i * 170)); }
 
   setMarbles(list) {
     this.clearMarbles();

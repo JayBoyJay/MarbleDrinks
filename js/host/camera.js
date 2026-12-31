@@ -70,6 +70,19 @@ export class Director {
 
   setMode(mode) { this.mode = mode; this.shot = null; this.shotT = 0; this.cut = true; this.paneCut = true; this.world.panes = null; this.panes = null; this.paneCount = this.wantCount = 1; this.carousel = null; }
 
+  // a new shot: jump there, don't glide
+  cutNow() { this.cut = true; this.lastRS = null; }
+  // cameras on the finish line: low and looking back, dead level with the line, up on the
+  // gantry, behind the marbles, or backing away in front of them
+  lineShot(cam, m, side) {
+    const tr = this.world.track, F = tr.finishS, hw = frameAt(tr, F).hw;
+    if (cam === 'beam') return { pos: this.P(F + 0.35, side * hw * 0.97, 2.0), look: this.P(F - 0.75, -side * hw * 0.3, 0.35) };
+    if (cam === 'top') return { pos: this.P(F - 3.1, side * hw * 0.12, 5.6), look: this.P(F - 0.1, 0, 0) };
+    if (cam === 'chase') { const s = Math.min(m.s, F + 3); return { pos: this.P(s - 4.6, m.u * 0.55, 1.9), look: this.P(s + 2.4, m.u * 0.8, 0.5) }; }
+    if (cam === 'dolly') return { pos: this.P(Math.max(F - 1, m.s) + 4.4, m.u * 0.4 - side * 1.5, 1.35), look: this.P(m.s - 0.3, m.u * 0.9, 0.5) };
+    return { pos: this.P(F + 3.4, side * hw * 0.62, 1.5), look: this.P(F - 1.1, -side * hw * 0.08, 0.45) };
+  }
+
   update(dt, sim) {
     this.t += dt;
     const tr = this.world.track;
@@ -78,12 +91,18 @@ export class Director {
     const close = this.photo || this.replay || this.podium; if (close !== this.wasClose) { this.wasClose = close; if (!this.replay || !this.wasReplay) this.cut = true; this.wasReplay = !!this.replay; if (!close) this.paneCut = true; }
 
     if (this.photo) {
-      // low by the line, looking back at whoever is coming
-      const f = frameAt(tr, tr.finishS), side = this.photo.side; pos = this.P(tr.finishS + 3.4, side * f.hw * 0.62, 1.5); look = this.P(tr.finishS - 1.1, -side * f.hw * 0.08, 0.45); k = 1; this.caption = '';
+      ({ pos, look } = this.lineShot(this.photo.cam, this.photo.m, this.photo.side)); k = ['chase', 'dolly'].includes(this.photo.cam) ? 1 - Math.exp(-dt * 10) : 1; this.caption = '';
     } else if (this.replay) {
-      // in front of the marble, looking back at it
-      const m = this.replay.m, s = Math.max(1, Math.min(tr.length - 8, m.s)), f = frameAt(tr, s + 6), jump = this.lastRS != null && Math.abs(s - this.lastRS) > 5; this.lastRS = s; if (jump) this.cut = true;
-      pos = this.P(s + 6.4, this.replay.side * Math.min(f.hw * 0.55, 2.3), 2.5 + Math.min(3, m.h * 0.5)); look = this.P(s - 0.6, m.u * 0.75, 0.5 + m.h * 0.7); k = 1 - Math.exp(-dt * 9); this.caption = '';
+      const { m, side, cam } = this.replay, s = Math.max(1, Math.min(tr.length - 8, m.s)), f = frameAt(tr, s + 6), jump = this.lastRS != null && Math.abs(s - this.lastRS) > 5; this.lastRS = s; if (jump) this.cut = true;
+      k = 1 - Math.exp(-dt * 9); this.caption = '';
+      if (cam === 'beam' || cam === 'top') { ({ pos, look } = this.lineShot(cam, m, side)); k = 1; }
+      else if (cam === 'side') { // riding alongside
+        pos = this.P(s + 1.2, side * Math.min(f.hw * 0.92, 4), 1.9 + Math.min(3, m.h * 0.6)); look = this.P(s + 0.3, m.u * 0.8, 0.5 + m.h * 0.8);
+      } else if (cam === 'bullet') { // time all but stops and the camera swings round it
+        const a = side * (1.15 - 2.3 * this.replay.k), w = f.hw * 0.9; pos = this.P(s + 4.6 * Math.cos(a), Math.max(-w, Math.min(w, m.u * 0.5 + 4.6 * Math.sin(a))), 2 + Math.min(3, m.h * 0.6)); look = this.P(s, m.u * 0.9, 0.5 + m.h * 0.85); k = 1 - Math.exp(-dt * 14);
+      } else { // in front of the marble, looking back at it
+        pos = this.P(s + 6.4, side * Math.min(f.hw * 0.55, 2.3), 2.5 + Math.min(3, m.h * 0.5)); look = this.P(s - 0.6, m.u * 0.75, 0.5 + m.h * 0.7);
+      }
     } else if (this.podium) {
       ({ pos, look } = this.podium.camera()); this.caption = '';
     } else if (this.mode === 'orbit') {

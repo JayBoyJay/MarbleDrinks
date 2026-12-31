@@ -31,8 +31,8 @@ If the phones can't connect:
 
 The default way to play, made for a party where people wander in and out. Switch between **🎲 Betting** and **🏁 Racing** at the top of the lobby.
 
-1. **Pick a marble.** 16 marbles are drawn for each race (more if more than 16 people are playing, up to 24). Each marble can have one backer. Don't pick and you sit that one out.
-2. **Design your own.** Name a marble and give it a skin, photo and hat. It goes in the hat with the house marbles and usually makes the draw. Anyone can back it.
+1. **Pick a marble.** 16 marbles are drawn for each race (more if more than 16 people are playing, up to 24). Each marble can have one backer. Tap one to choose it, then **Lock in**: the race starts as soon as everybody has. If the clock runs out first your pick still counts, but don't pick at all and you sit that one out.
+2. **Design your own.** Name a marble, pick one of over 300 designs or your own photo, and put something on top. It goes into the draw with the house marbles and usually comes out. Anyone can back it.
 3. **Win coins.** During the race (or any time), pass quick mini-games on the **Games** tab for 10 🪙 each. They come up at random, and if you walk out on one it's waiting when you come back. Finishing pays too: 150 for 1st, 110 for 2nd, 85 for 3rd, and something for everyone.
 4. **Spend coins.** The **Shop** tab sells power-ups for your marble, from a 30 🪙 Super Spring to a 240 🪙 Crown Snatch. The strongest ones are only sold here. What you buy waits in the **SHOP** box. Vapes your marble rolls through go in the separate **VAPE** box. **Jump** hops your marble for 1 🪙.
 5. **Win with a marble, keep the bonus.** If your marble comes first, you earn ×1.5 coins whenever you back that same marble from then on. Win with it again for ×2, ×2.5, then ×3. Back a different marble and the bonus waits for you: it never runs out, and it only counts on the marble you won with. Marbles you have a bonus on are first into the next draw, then the one you backed last.
@@ -68,11 +68,11 @@ Racing mode has no coins, so it only gets Last Place Wins and Boost Bonanza. Tur
 
 ## The finish
 
-- **Photo finish:** when two marbles are neck and neck at the line, the race drops into slow motion and you get a still with the gap.
-- **Replay:** the best moment of the race, shown from in front of the marble. Quiet races don't get one.
+- **Slow motion at the line:** up to six times a race. The winner always gets it, and so do fights for second and third, players going head to head, your marbles coming home, and the last two working out who's drinking. Each one is seen from a different camera. When it's close you get a still with the gap.
+- **The reel:** the best three moments of the race from in front, alongside or with time all but stopped, then the finish itself in extra slow motion.
 - **Podium:** the top three, with their backers' names.
 
-Phones show the results straight away, so people can bribe and choose while the TV plays the replay. Press **Enter** or **Skip** to move on, or turn it all off with **Finish show** in the lobby.
+Phones show the results straight away, so people can bribe and choose while the TV plays the reel. Press **Enter** or **Skip** for the next clip. **Slow-mo and replays** in the lobby has *Lots*, *A little* (photo finishes and one replay) and *Off*.
 
 ## Awards night
 
@@ -158,13 +158,17 @@ With a local AI model running, Dusty writes fresh colour commentary from the liv
 
 Both of these run through the local server (`start.bat`), because a website on GitHub Pages can't talk to programs on your computer. Turn **AI banter** on in the lobby and pick the model. If the AI is slow or not running, the booth falls back to the scripted lines.
 
-## Unlockable skins
+## Designs and toppers
 
-Finish ahead of every other player to earn these: Champion (once), Fireworks (twice), Mirror Ball (3 times), Hologram (5) and Plasma (8). They show up locked where you design your marble.
+There are over 330 marble designs (faces, animals, food, party, Aussie, sport, space, glass, gems and metals, patterns, stickers, pool balls and flags) and 179 toppers, from top hats to a meat pie with sauce. Browse them a shelf at a time on your phone, or tap **🎲 Surprise me**. Toppers are shown on your own marble. They float just above it and stay upright while it rolls: propellers spin, wings flap, candles flicker.
 
-## Hats
+**Winners only:** ten designs you earn by finishing ahead of every other player: Champion (1 win), Fireworks (2), Mirror Ball (3), Dragon Scales (4), Hologram (5), Hyperspace (6), Plasma (8), Diamond (10), Solid Gold (12) and Legend (15).
 
-Pick a hat on your phone in the lobby: top hat, party hat, crown, cowboy, viking, propeller cap, wizard, chef, halo, traffic cone, Santa, sombrero, bunny ears, or one of the New Year's Eve ones: the new year on a headband, bubbly, a disco ball, sparklers, a clock at midnight and a sky rocket. Hats float just above your marble and stay upright while it rolls. Propellers spin, halos bob, and CPU marbles sometimes wear one too.
+To add a design, add a row to `js/designs.js`. To add a topper, build it in `js/host/toppers.js`, list it in `js/hats.js`, then open `tools/topper-pictures.html` and save the new picture sheet over `assets/toppers.webp`.
+
+## Coming back after a while
+
+Phones that lock, switch apps or drop off the Wi-Fi reconnect by themselves within a second or two of being looked at again, as the same player with the same coins. If it's taking a while, tap the red bar to try straight away. If you scan the code twice, whichever tab you're looking at is the one that plays. If the TV is refreshed or its browser crashes, it takes its old game code back (that can take up to a minute and a half after a crash) and phones walk back in.
 
 ## Power-ups
 
@@ -312,23 +316,24 @@ index.html              race screen (lobby, HUD, results)
 play.html               phone remote
 js/net.js               phone connections: peer-to-peer (GitHub Pages) or the local server
 js/qr.js                draws the join QR in the browser
-js/skins.js             marble skins (shared by both screens)
-js/hats.js, powers.js   hat list and power-ups (shared)
+js/skins.js, designs.js marble designs (shared by both screens); paint.js has the brushes
+js/hats.js, powers.js   topper list and power-ups (shared)
 js/host/
   main.js               game flow, tally, drink rules, phone views
   track.js              modular track generator + worlds
   sim.js                marble physics
   render.js, extras.js  three.js scene: track, terrain, scenery, fans, features
-  hats3d.js             3D hats
+  hats3d.js, toppers.js 3D toppers
   camera.js             all-marbles split screen and broadcast camera
   commentator.js        the commentary booth
   party.js, odds.js     betting mode: the draw, coins, shop, bribes, side bets, drink approvals
   specials.js           the twist every fifth race
-  show.js, awards.js    photo finish, replay and podium; awards night
+  show.js, awards.js    slow motion, replays and podium; awards night
   fx.js                 marble trails and weather (looks only)
   parts.js, maps.js     3D for the party track parts and worlds
   sfx.js, midnight.js   sound effects (made in the browser) and the New Year takeover
-js/phone/              betting tabs and mini-games on the phone
+js/phone/               betting tabs, mini-games and the design picker
+assets/, tools/         topper pictures for the phones, and the page that makes them
 css/                   styles for the betting screens
   voices.js             Kitten TTS voices (through the local server)
 vendor/                 three.js r170

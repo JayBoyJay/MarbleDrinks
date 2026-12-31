@@ -1,5 +1,5 @@
-// The finish, done properly: slow motion and a still when it's close, a replay of
-// the best moment of the race, then the top three on a podium. The show runs over
+// The finish, done properly: slow motion for every moment that matters at the line,
+// a reel of the best bits of the race from different angles, then the top three on a podium. The show runs over
 // the results phase, so phones can already be bribing and choosing.
 import * as THREE from 'three';
 import { frameAt, worldPos } from './track.js';
@@ -27,10 +27,12 @@ class Tape {
     const back = Math.round(W / step);
     for (let i = back; i < ranks.length; i++) for (let k = 0; k < n; k++) { const up = ranks[i - back][k] - ranks[i][k], f = this.frames[i * step]; if (up >= 5 && f.d[k * F + 6] < end) this.moments.push({ t: f.t - 1.2, score: 3.4 + up * 0.55, id: this.sim.marbles[k].id, text: `${name(this.sim.marbles[k])} flies past ${up} marbles`, kind: 'charge' }); }
   }
-  best(name, lastKind) {
-    this.charges(name); const T0 = this.frames[0]?.t ?? 0, T1 = this.frames.at(-1)?.t ?? 0; let top = null;
-    for (const m of this.moments) { const mine = this.sim.marbles.find((x) => x.id === m.id)?.owner ? 1.6 : 0, v = m.score + mine - (m.kind === lastKind ? 1.8 : 0) + Math.random() * 0.6; if (m.t - 1.4 > T0 && m.t < T1 && (!top || v > top.v)) top = { ...m, v }; }
-    return top && top.v >= 4.5 ? top : null;
+  // the n best bits, spread over the race and not all the same trick, in the order they happened
+  top(n, name, lastKind) {
+    this.charges(name); const T0 = this.frames[0]?.t ?? 0, T1 = this.frames.at(-1)?.t ?? 0, win = Math.min(T1, ...this.sim.marbles.filter((m) => m.finished).map((m) => m.finishTime));
+    const all = this.moments.filter((m) => m.t - 1.2 > T0 && m.t < Math.min(T1, win + 1)).map((m) => ({ ...m, v: m.score + (this.sim.marbles.find((x) => x.id === m.id)?.owner ? 1.6 : 0) - (m.kind === lastKind ? 1.8 : 0) + Math.random() * 0.6 })).filter((m) => m.v >= 4.5).sort((x, y) => y.v - x.v), out = [];
+    for (const m of all) if (out.length < n && !out.some((o) => Math.abs(o.t - m.t) < 2.4 || o.kind === m.kind)) out.push(m);
+    return out.sort((x, y) => x.t - y.t);
   }
   // the race exactly as it was at time t, ready to draw
   at(t) {
@@ -93,10 +95,13 @@ class Podium {
 }
 
 // ---------------- running order ----------------
-const PODIUM = 7.2, STILL = 3.6;
+const PODIUM = 7.2, STILL = 3.2;
+const BEATS = 6;                                       // slow-mo moments at the line, at most, in one race
+const LINE_CAMS = ['low', 'beam', 'top', 'chase'], REACH = { low: 6.5, chase: 6.5, top: 3.4, beam: 2.9 }, // how far out each one can see them coming
+   REEL_CAMS = ['front', 'bullet', 'side'];
 export class Show {
   constructor({ world, director, sfx, caster, name }) {
-    Object.assign(this, { world, director, sfx, caster, name }); this.enabled = true; this.tape = null; this.photo = null; this.queue = []; this.now = null; this.podium = null; this.lastKind = null; this.stillT = 0;
+    Object.assign(this, { world, director, sfx, caster, name }); this.enabled = true; this.lots = true; this.beats = 0; this.rest = 0; this.k = 1; this.said = new Set(); this.camN = Math.floor(Math.random() * 4); this.reelN = Math.floor(Math.random() * 3); this.tape = null; this.photo = null; this.queue = []; this.now = null; this.podium = null; this.lastKind = null; this.stillT = 0;
     $('cineSkip').onclick = () => this.skip();
   }
   get active() { return !!this.now; }
@@ -104,33 +109,76 @@ export class Show {
   record() { this.tape?.sample(); }
   note(...a) { this.tape?.note(...a); }
 
-  // ---------------- photo finish ----------------
-  // how fast time runs during the race: 1, or a crawl while two marbles fight for the line
-  speed(sim, dt) {
-    if (!this.enabled || this.flip || !this.tape) return 1;
-    const st = sim.standings(), [a, b] = st;
-    if (!this.photo) {
-      if (!b || a.finished || a.hold || b.hold) return 1; const left = sim.track.finishS - a.s;
-      if (left > 6.5 || left < 0.5 || (a.s - b.s) / Math.max(4, b.vs) > 0.24) return 1;
-      this.photo = { t: 0, side: Math.random() < 0.5 ? -1 : 1, done: false }; this.director.photo = this.photo; this.cine('photo', 'Photo finish'); this.sfx.play('slowmo');
+  // ---------------- slow motion at the line ----------------
+  // Is something about to happen that's worth slowing down for? Marbles near the line, not
+  // caught up in anything, and close enough to each other to be a contest.
+  spot(sim, far) {
+    const st = sim.standings(), F = sim.track.finishS, run = st.filter((m) => !m.finished), home = st.length - run.length, [a, b] = run; if (!a) return null;
+    const near = (m, far, close = 0.5) => m && !m.hold && F - m.s < far && F - m.s > close, gap = (x, y) => (x.s - y.s) / Math.max(4, y.vs), duel = (x, y, g, out = far) => near(x, out) && y && !y.hold && gap(x, y) < g;
+    const own = st.filter((m) => m.owner), left = run.filter((m) => m.owner), n = (m) => this.name(m), flip = this.flip, fresh = (key, beat) => (this.said.has(key) ? null : { key, ...beat });
+    if (!home) {
+      if (duel(a, b, 0.24, 6.5)) return fresh('first', { who: [a, b], title: 'Photo finish', cam: 'low', close: true, rate: 0.2 });
+      if (!this.lots) return null;
+      if (near(a, 3.6)) return fresh('first', { who: [a], title: flip ? 'First home. Bad luck!' : `${n(a)} takes it`, cam: 'dolly', rate: 0.3 });
+      return null;
     }
-    const P = this.photo; if (P.done) return 1; P.t += dt;
-    const second = st.filter((m) => m.finished)[1]; if (second && P.endT == null) P.endT = P.t + 0.8;
-    if (P.t > (P.endT ?? 7)) { P.done = true; this.director.photo = null; this.cine(null); const w = st[0]; if (second && P.snap) { $('stillText').textContent = `${this.name(w)} by ${(second.finishTime - w.finishTime).toFixed(2)}s`; this.stillT = STILL; $('still').classList.remove('hidden'); } return 1; }
-    return 0.2;
+    if (!this.lots) return null;
+    // the last two players: one of them's drinking (or, back to front, winning)
+    if (own.length >= 2 && left.length === 2 && duel(left[0], left[1], 0.4)) return fresh('last', { who: left, title: flip ? 'Who wins it?' : 'Who’s drinking?', close: true, last: true, rate: 0.2 });
+    if (home < 3 && duel(a, b, 0.2)) return fresh('p' + home, { who: [a, b], title: `Fight for ${home === 1 ? 'second' : 'third'}`, rate: 0.24 });
+    for (let i = 0; i + 1 < left.length; i++) if (duel(left[i], left[i + 1], 0.2)) return fresh(left[i].id + left[i + 1].id, { who: [left[i], left[i + 1]], title: `${n(left[i])} v ${n(left[i + 1])}`, rate: 0.24 });
+    if (own.length >= 3 && left.length === 1 && near(left[0], 3.2)) return fresh('last', { who: left, title: flip ? `${n(left[0])} wins it!` : `Last one home: ${n(left[0])}`, cam: this.lastCam === 'chase' ? 'dolly' : 'chase', rate: 0.34 });
+    // nobody close? Still a moment for the podium places and every player's marble, keeping one back for last place
+    const keep = own.length >= 2 && left.length ? 1 : 0, place = home + 1;
+    if (this.beats < BEATS - keep && this.rest < -0.45 && near(a, 3.2, 0.8) && (a.owner || (place < 4 && !flip))) return fresh('h' + a.id, { who: [a], title: flip ? `${n(a)} is home too soon` : place === 2 ? `${n(a)} takes second` : place === 3 ? `${n(a)} takes third` : `${n(a)} is home: ${place}th`, cam: ['dolly', 'beam', 'chase'].filter((c) => c !== this.lastCam)[this.beats % 2], rate: 0.36, brief: true });
+    return null;
   }
-  // the winner has just broken the line: keep the picture (called straight after drawing)
-  crossed() { if (this.photo && !this.photo.done && !this.photo.snap) this.photo.want = true; }
+  // how fast time runs during the race: 1, or a crawl when it matters
+  speed(sim, dt, fresh = true) {
+    if (!this.enabled || !this.tape) return 1;
+    let P = this.photo;
+    if (!P && fresh) {
+      if (LINE_CAMS[this.camN % 4] === this.lastCam) this.camN++;
+      this.rest -= dt; const cam = LINE_CAMS[this.camN % 4], x = this.rest <= 0 && this.beats < BEATS && this.spot(sim, REACH[cam]);
+      if (x) {
+        this.said.add(x.key); this.beats++; if (!x.cam) { x.cam = cam; this.camN++; } this.lastCam = x.cam;
+        P = this.photo = { ...x, m: x.who[0], t: 0, side: Math.random() < 0.5 ? -1 : 1 }; this.director.photo = P; this.stillT = 0; $('still').classList.add('hidden'); this.cine('photo', P.title); this.sfx.play('slowmo');
+      }
+    }
+    if (P) {
+      P.t += dt; const home = P.who.filter((m) => m.finished).length;
+      if (P.end == null && home === P.who.length) P.end = P.t + (P.who.length > 1 ? 0.75 : P.brief ? 0.4 : 0.6); // both over: let it breathe
+      if (home && P.late == null) P.late = P.t + 1.9;                                                 // one's over and the other's got stuck
+      if (P.t > Math.min(P.end ?? 9, P.late ?? 9, P.who.length > 1 ? 6.5 : 3.6)) { this.finish(P); P = null; }
+    }
+    // ease in and out of it rather than slamming the brakes on
+    this.k += ((P ? P.rate : 1) - this.k) * Math.min(1, dt * (P ? 14 : 7)); if (!P && this.k > 0.97) this.k = 1; return this.k;
+  }
+  finish(P) {
+    this.photo = this.director.photo = null; this.rest = 0.75; this.cine(null); const [w, l] = P.who.filter((m) => m.finished).sort((x, y) => x.finishTime - y.finishTime);
+    if (P.snap && w && l) { const by = (l.finishTime - w.finishTime).toFixed(2); $('stillText').textContent = P.last ? (this.flip ? `${this.name(l)} by ${by}s` : `${this.name(l)} drinks, by ${by}s`) : `${this.name(w)} by ${by}s`; this.stillT = STILL; $('still').classList.remove('hidden'); }
+  }
+  // somebody has just broken the line: keep the picture (called straight after drawing)
+  crossed(id) { const P = this.photo; if (P?.close && !P.snap && P.who.some((m) => m.id === id)) P.want = true; }
   afterRender() {
     const P = this.photo; if (!P?.want) return; P.want = false; P.snap = true;
     const src = this.world.renderer.domElement, cv = $('stillCv'), w = src.width, h = src.height, k = Math.min(w, h * 0.8 * 1.6); cv.getContext('2d').drawImage(src, (w - k) / 2, h * 0.12, k, k / 1.6, 0, 0, cv.width, cv.height);
     const fl = $('flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go'); this.sfx.play('shutter');
   }
 
-  // ---------------- replay, then podium ----------------
+  // ---------------- the reel, then the podium ----------------
   begin(order) {
-    $('still').classList.add('hidden'); this.stillT = 0; this.director.photo = null; this.cine(null); if (!this.enabled || !this.tape) return;
-    const m = this.tape.best(this.name, this.lastKind); if (m) { this.lastKind = m.kind; this.queue.push({ kind: 'replay', m }); }
+    $('still').classList.add('hidden'); this.stillT = 0; this.photo = this.director.photo = null; this.k = 1; this.cine(null); if (!this.enabled || !this.tape) return;
+    const T = this.tape, best = T.top(this.lots ? 3 : 1, this.name, this.lastKind), cut = (x) => this.queue.push({ kind: 'replay', ...x }); if (best.length) this.lastKind = best[0].kind;
+    for (const m of best) { const cam = REEL_CAMS[this.reelN++ % 3]; cut(cam === 'bullet' ? { m, cam, from: m.t - 1.1, to: m.t + 0.8, near: 0.16, slow: 0.1 } : { m, cam, from: m.t - 1.4, to: m.t + 1, near: 0.42, slow: 0.3 }); }
+    if (this.lots) {
+      const home = T.sim.marbles.filter((m) => m.finished).sort((x, y) => x.finishTime - y.finishTime), own = home.filter((m) => m.owner), n = this.name;
+      const line = (w, l, text, cam, pre = 0.6) => cut({ m: { t: w.finishTime, id: w.id, text }, cam, from: w.finishTime - pre, to: Math.max(w.finishTime + 0.3, Math.min(w.finishTime + 0.6, (l?.finishTime ?? 0) + 0.12)), near: 9, slow: 0.22 });
+      // the race for last between two players, if it was a race
+      const [p, q] = own.slice(-2); if (own.length >= 3 && q && q.finishTime - p.finishTime < 0.45) line(p, q, this.flip ? `${n(q)} hangs back to win` : `${n(q)} is last by ${(q.finishTime - p.finishTime).toFixed(2)}s`, 'top');
+      if (home.length && !this.flip) { const [w, l] = home, tight = l && l.finishTime - w.finishTime < 0.3; line(w, l, tight ? `${n(w)} by ${(l.finishTime - w.finishTime).toFixed(2)}s` : `${n(w)} wins it`, 'beam'); if (tight) line(w, l, 'And from above', 'top', 0.35); }
+    }
+    this.queue.forEach((x, i) => { x.tag = this.queue.length > 1 ? `Replay ${i + 1} of ${this.queue.length}` : 'Replay'; });
     if (order.length >= 3) this.queue.push({ kind: 'podium', order: order.slice(0, 3) });
     this.next();
   }
@@ -138,7 +186,7 @@ export class Show {
     const it = this.now = this.queue.shift() || null; this.replay = null; this.director.replay = null;
     if (!it) { this.cine(null); this.tape = null; this.onDone?.(); return; }
     it.t = 0;
-    if (it.kind === 'replay') { it.at = Math.max(this.tape.frames[0].t, it.m.t - 2.1); it.end = Math.min(this.tape.frames.at(-1).t, it.m.t + 1.7); this.cine('replay', it.m.text); this.caster.line('replay', {}, 2.6, 3); this.sfx.play('whoosh'); for (const v of this.world.marbles.values()) v.last = null; }
+    if (it.kind === 'replay') { it.at = Math.max(this.tape.frames[0].t, it.from); it.end = Math.min(this.tape.frames.at(-1).t, it.to); this.side = -(this.side || 1); this.director.cutNow(); this.cine('replay', it.m.text, '', it.tag); if (!this.saidReplay) { this.saidReplay = true; this.caster.line('replay', {}, 2.6, 3); } this.sfx.play('whoosh'); for (const v of this.world.marbles.values()) v.last = null; }
     else { this.director.podium = this.podium = new Podium(this.world, it.order); const w = it.order[0]; this.cine('podium', `${w.name} wins!`, w.backer ? `Backed by ${w.backer}` : ''); this.caster.line('podiumTop', { a: w.name }, 2.6, 4); $('steps').textContent = ''; it.tags = it.order.map((o, i) => { const d = document.createElement('div'); d.className = 'step s' + (i + 1); const b = document.createElement('b'), s = document.createElement('span'); b.textContent = o.name; s.textContent = o.backer || ''; d.append(b, s); $('steps').append(d); return d; }); this.sfx.play('drumroll'); }
   }
   skip() { if (this.now) this.next(); }
@@ -146,14 +194,14 @@ export class Show {
     if (this.stillT > 0) { this.stillT -= dt; if (this.stillT <= 0) $('still').classList.add('hidden'); }
     const it = this.now; if (this.podium) this.podium.update(dt); if (!it) return; it.t += dt;
     if (it.kind === 'replay') {
-      const near = Math.abs(it.at - it.m.t); it.at += dt * (near < 0.4 ? 0.38 : 0.8); if (it.at >= it.end) { this.next(); return; }
-      const st = this.replay = this.tape.at(it.at), m = st.marbles.find((x) => x.id === it.m.id); this.director.replay = { m, side: it.m.t % 2 < 1 ? 1 : -1 };
+      const near = Math.abs(it.at - it.m.t) < it.near; it.at += dt * (near ? it.slow : 0.95); if (near && !it.whoom) { it.whoom = true; this.sfx.play('slowmo'); } if (it.at >= it.end) { this.next(); return; }
+      const st = this.replay = this.tape.at(it.at), m = st.marbles.find((x) => x.id === it.m.id); this.director.replay = { m, side: this.side, cam: it.cam, k: Math.min(1, it.t / 4.6) };
     } else {
       if (!it.pop && it.t > 2.5) { it.pop = true; this.sfx.play('fanfare'); this.sfx.play('cheer', 1.2); }
       const cam = this.world.camera, v = new THREE.Vector3(); it.tags.forEach((d, i) => { const p = this.podium.spots[i]; v.set(p.x, p.y + (this.world.marbles.get(it.order[i].id)?.hat ? 2.2 : 1.35), p.z).project(cam); d.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px)`; d.classList.toggle('in', it.t > STEPS[i].at + 0.4); });
       if (it.t > PODIUM) this.next();
     }
   }
-  cine(kind, title = '', sub = '') { document.body.classList.toggle('cine', !!kind); const el = $('cine'); el.className = kind || 'hidden'; $('cineTag').textContent = { replay: 'Replay', photo: '', podium: '' }[kind] || ''; $('cineTitle').textContent = title; $('cineSub').textContent = sub; }
-  clear() { this.queue = []; this.now = null; this.replay = null; this.photo = null; this.tape = null; this.director.photo = this.director.replay = null; this.stillT = 0; $('still').classList.add('hidden'); if (this.podium) { this.podium.dispose(); this.podium = this.director.podium = null; } this.cine(null); }
+  cine(kind, title = '', sub = '', tag = '') { document.body.classList.toggle('cine', !!kind); const el = $('cine'); el.className = kind || 'hidden'; $('cineTag').textContent = tag; $('cineTitle').textContent = title; $('cineSub').textContent = sub; }
+  clear() { this.queue = []; this.now = null; this.replay = null; this.photo = null; this.tape = null; this.beats = 0; this.rest = 0; this.k = 1; this.said.clear(); this.saidReplay = false; this.director.photo = this.director.replay = null; this.stillT = 0; $('still').classList.add('hidden'); if (this.podium) { this.podium.dispose(); this.podium = this.director.podium = null; } this.cine(null); }
 }

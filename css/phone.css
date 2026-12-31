@@ -134,3 +134,27 @@ body.bet.strip .dock { display: none; }
 .mcard { position: relative; } .mcard .bon { position: absolute; right: -4px; top: -8px; font-style: normal; font-weight: 900; font-size: 14px; line-height: 1.3; background: var(--hot); color: #fff; border-radius: 99px; padding: 1px 9px; }
 /* leaderboard: the name gets its own line */
 .srow .two { flex: 1; min-width: 0; } .srow .two b { display: block; } .srow .two div { display: flex; gap: 10px; margin-top: 2px; font-size: 13px; }
+
+/* lock-in */
+#dHelp { margin: -4px 2px 12px; font-size: 14.5px; font-weight: 700; }
+#dockBtn.lockin { animation: lockin 1.3s ease-in-out infinite; } #dockBtn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes lockin { 50% { box-shadow: 0 0 0 6px rgba(255, 61, 127, 0.28), 0 8px 30px rgba(255, 61, 127, 0.5); } }
+#s-draft.locked .mcard:not(.mine) { opacity: 0.3; } #s-draft.locked .mcard.mine { opacity: 1; box-shadow: 0 0 0 2px var(--good) inset; }
+#s-draft button:disabled { cursor: default; }
+/* connection trouble stays in view wherever you've scrolled to */
+#conn { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 40; background: #7a1f35; border-color: #ff6d86; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45); cursor: pointer; }
+body.bet #conn { top: calc(58px + env(safe-area-inset-top)); }
+@media (prefers-reduced-motion: reduce) { #dockBtn.lockin { animation: none; } }
+
+/* the design screen: hundreds to choose from, a shelf at a time */
+.phd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; } .phd .label { margin: 0; } .phd button { flex: none; font-size: 14px; padding: 9px 13px; border-radius: 99px; background: linear-gradient(135deg, #ff3d7f, #a03dff); }
+.chips { display: flex; gap: 7px; overflow-x: auto; margin: 0 -14px 12px; padding: 2px 14px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; position: relative; } .chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; display: flex; align-items: center; gap: 6px; padding: 9px 13px; font-size: 14px; font-weight: 800; border-radius: 99px; background: rgba(255, 255, 255, 0.09); color: var(--ink); white-space: nowrap; } .chips button span { font-size: 17px; line-height: 1; } .chips button.on { background: var(--gold); color: #1d1405; }
+.skins, .hats { max-height: 52vh; overflow-y: auto; padding: 2px; align-content: start; } .skins { min-height: 190px; }
+.skin img { min-height: 48px; } .cam img { width: 100%; border-radius: 50%; }
+.wear { position: relative; display: block; aspect-ratio: 1; } .wear img { position: absolute; left: 26.6%; top: 52.1%; width: 46.9%; height: auto; } .wear i { position: absolute; inset: 0; background-repeat: no-repeat; }
+.wear.bare img { left: 14%; top: 14%; width: 72%; }
+#meWear img { width: 46.9%; height: auto; } #meWear.bare img { width: 72%; }
+#meWear { width: 112px; flex: none; margin: -14px 2px -4px -8px; } #meWear.bare { margin: 0 6px 0 0; width: 92px; }
+.hats { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } .hat { padding: 2px 2px 6px !important; } .hat small { font-size: 11px !important; } .hat .wear.bare { opacity: 0.55; }
+.mcard b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.12; }

@@ -129,3 +129,8 @@ body.cine #hud, body.cine #carousel, body.cine #joinMini, body.cine #results { d
 #awWho { display: flex; gap: 5vw; justify-content: center; } #awWho div { animation: rise 0.5s cubic-bezier(.2,1.4,.4,1); } #awWho img { display: block; margin: 0 auto 1vh; width: 24vh; height: 24vh; filter: drop-shadow(0 16px 30px rgba(0,0,0,0.6)); } #awWho b { font-weight: 900; font-size: clamp(30px, 4.6vw, 84px); line-height: 1; color: var(--gold); } #awards.big #awWho img { width: 32vh; height: 32vh; }
 #awards #awDots { position: absolute; left: 0; right: 0; bottom: 3vh; color: var(--dim); font-size: 20px; letter-spacing: 0.2em; } #awClose { position: absolute; right: 18px; top: 18px; opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) { #cineTag::before, #still, #flash.go, #awWho div { animation: none; } #cine.podium #cineTitle, #cine.podium #cineSub { animation-duration: 0.01s; } }
+.dcard.locked { box-shadow: 0 0 0 3px var(--good, #5cff9d) inset; } .dcard.locked .dw { color: var(--good, #5cff9d); }
+#steps .s1 { display: none; } /* the title already says who won */
+.dgrid:not(.many) .dcard .dn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.08; }
+/* the commentary stays clear of the black bars during slow-mo and replays */
+body.cine .subtitle, body.cine .subtitle.side { bottom: 11vh; left: 50%; z-index: 8; }

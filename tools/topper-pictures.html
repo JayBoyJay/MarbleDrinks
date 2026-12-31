@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Topper pictures</title>
+<style>body{background:#241a48;color:#fff;font:600 16px system-ui;margin:20px}canvas{background:#0003;max-width:100%}</style>
+<p>Every topper, drawn from its 3D model. <a id="save" style="color:#ffd23f">Save as assets/toppers.webp</a></p><canvas id="sheet"></canvas>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
+import { HATS, SHEET } from '../js/hats.js';
+import { makeHat, animateHat } from '../js/host/hats3d.js';
+const S = 128, R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R.setSize(S * 2, S * 2, false); R.setPixelRatio(1); R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.88;
+const scene = new THREE.Scene(), H = 0.96, cam = new THREE.OrthographicCamera(-H, H, H, -H, 0.1, 30), // the marble always lands in the same spot, so phones can slip any design in underneath
+   pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xffffff, 2.4); sun.position.set(-2, 4, 4); scene.add(sun, new THREE.HemisphereLight(0xdfe8ff, 0x6a5a8a, 1.0));
+const ball = new THREE.Mesh(new THREE.SphereGeometry(0.45, 40, 28), new THREE.MeshBasicMaterial({ colorWrite: false })); ball.position.y = -0.52; ball.renderOrder = -1; scene.add(ball);
+const cv = document.getElementById('sheet'); cv.width = SHEET.cols * S; cv.height = SHEET.rows * S; const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high';
+const bad = [], info = [];
+HATS.slice(1).forEach((h, i) => {
+  const g = makeHat(h.id); if (!g) { bad.push(h.id); return; } animateHat(g, 0.35); scene.add(g);
+  const box = new THREE.Box3().setFromObject(g);
+  cam.position.set(0.3, 0.18, 1).multiplyScalar(8).add(new THREE.Vector3(0, -0.02, 0)); cam.lookAt(0, -0.02, 0); R.render(scene, cam); c.drawImage(R.domElement, (i % SHEET.cols) * S, Math.floor(i / SHEET.cols) * S, S, S); scene.remove(g);
+  let calls = 0, tri = 0; g.traverse((o) => { if (o.isMesh) { calls++; tri += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } }); info.push([h.id, calls, Math.round(tri), +box.max.y.toFixed(2), +Math.max(box.max.x, -box.min.x).toFixed(2)]);
+});
+document.getElementById('save').href = cv.toDataURL('image/webp', 0.86); document.getElementById('save').download = 'toppers.webp'; window.sheet = { bad, info, n: HATS.length - 1, url: () => cv.toDataURL('image/webp', 0.86) };
+</script>

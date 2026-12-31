@@ -24,6 +24,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   const drinks = new Map(); // requests waiting for a witness
   let reqId = 1;
   let field = [], picks = new Map(); // marble id -> pid
+  const locked = new Set();             // players who've locked their pick in
   const betting = () => state.settings.mode === 'betting';
   const note = (pid, text, kind = '') => sendTo(pid, { t: 'note', text, kind });
 
@@ -44,7 +45,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
   let grew = null; // whose bonus went up in the last race
 
   // ---------------- marbles ----------------
-  const houseMarble = (i) => ({ id: 'h' + i, name: HOUSE[i], skin: SKINS[i].id, hat: i % 3 === 1 ? HAT_IDS[1 + (i * 5) % (HAT_IDS.length - 1)] : 'none', by: null });
+  const houseMarble = (i) => (SKINS[i] ? { id: 'h' + i, name: HOUSE[i] || SKINS[i].nick || SKINS[i].name, skin: SKINS[i].id, hat: (i * 7) % 10 < 6 ? HAT_IDS[1 + (i * 37) % (HAT_IDS.length - 1)] : 'none', by: null } : null);
   const byId = (id) => (id?.startsWith('d_') ? D.designs[id.slice(2)] : id?.startsWith('h') ? houseMarble(Number(id.slice(1))) : null);
   const usable = (m) => (isCustomSkin(m.skin) && !hasCustomSkin(m.skin) ? { ...m, skin: SKINS[0].id } : m);
   const shuffled = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -60,16 +61,17 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     for (const d of shuffled(Object.values(D.designs))) if (Math.random() < DESIGN_CHANCE) add(d);
     for (const h of held) for (const b of h.slice(1)) add(byId(b.id));
     const skins = new Set([...out.values()].map((m) => m.skin));
-    const house = shuffled(SKINS.map((_, i) => houseMarble(i)));
+    // there are hundreds of house marbles, so a few regulars come back each time: that way they have form
+    const stable = shuffled(SKINS.map((_, i) => houseMarble(i))), raced = stable.filter((m) => D.form[m.id]).slice(0, 5), house = [...raced, ...stable.filter((m) => !raced.includes(m))];
     for (const m of house) if (!skins.has(m.skin)) add(m);
     for (const m of house) add(m);
     refund();
-    field = shuffled([...out.values()]); picks = new Map();
+    field = shuffled([...out.values()]); picks = new Map(); locked.clear();
   }
   const pickOf = (pid) => { for (const [id, p] of picks) if (p === pid) return id; return null; };
 
   function claim(pid, id) {
-    if (state.phase !== 'draft' || !field.some((m) => m.id === id)) return;
+    if (state.phase !== 'draft' || !field.some((m) => m.id === id) || locked.has(pid)) return;
     const holder = picks.get(id);
     if (holder && holder !== pid) { note(pid, `${nameOf(holder)} got there first. Pick another one.`, 'bad'); return; }
     const mine = pickOf(pid); if (mine) picks.delete(mine);
@@ -114,6 +116,11 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     if (!p) return false;
     const w = wallet(pid);
     switch (msg.t) {
+      case 'lock': { // happy with that one: once everybody is, the race starts
+        if (state.phase !== 'draft') return true;
+        if (msg.v && pickOf(pid)) { if (!locked.has(pid)) sfx.play('lock'); locked.add(pid); } else locked.delete(pid);
+        pushViews(); return true;
+      }
       case 'claim': claim(pid, String(msg.id)); pushViews(); return true;
       case 'dip': dip(pid); pushViews(); return true;
       case 'design': {
@@ -122,7 +129,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
         D.designs[pid] = { id: 'd_' + pid, name, skin: p.skin, hat: p.hat || 'none', by: pid };
         const i = field.findIndex((m) => m.id === 'd_' + pid);
         if (i >= 0) field[i] = D.designs[pid]; // already in this draw: update it
-        if (!old) { feedLine(`🎨 ${p.name} designed ${name}`); note(pid, `${name} is in the hat for the next draw.`, 'good'); }
+        if (!old) { feedLine(`🎨 ${p.name} designed ${name}`); note(pid, `${name} is in the next draw.`, 'good'); }
         save(); pushViews(); return true;
       }
       case 'game': { // one mini-game passed
@@ -317,7 +324,7 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
       },
       vouch: [...drinks.values()].filter((d) => d.pid !== pid).slice(0, 2).map((d) => ({ id: d.id, name: nameOf(d.pid), kind: d.kind })),
     };
-    if (state.phase === 'draft') v.draft = { t: Math.max(0, Math.ceil(state.draftT)), mine: pickOf(pid), field: field.map((f) => ({ ...marbleCard(f), owner: picks.has(f.id) ? nameOf(picks.get(f.id)) : null })) };
+    if (state.phase === 'draft') v.draft = { t: Math.max(0, Math.ceil(state.draftT)), mine: pickOf(pid), locked: locked.has(pid), field: field.map((f) => ({ ...marbleCard(f), owner: picks.has(f.id) ? nameOf(picks.get(f.id)) : null, lock: locked.has(picks.get(f.id)) })) };
   }
 
   function stats(pid) {
@@ -356,10 +363,10 @@ export function createParty({ state, store, net, sendTo, pushViews, pushView, fe
     onPhone, view, draw, restyle, entrants, settle, wallet, pickOf, marbleCard, save,
     bonusOn, get grew() { return grew; },
     get field() { return field; }, get picks() { return picks; },
-    everyonePicked: () => { const c = connected(); return c.length > 0 && c.every((p) => pickOf(p.pid)); },
+everyoneLocked: () => { const c = connected(); return c.length > 0 && c.every((p) => locked.has(p.pid)); }, isLocked: (pid) => locked.has(pid),
     rich: () => Object.entries(D.wallets).filter(([id]) => state.players.has(id)).map(([id, w]) => ({ pid: id, name: nameOf(id), coins: w.coins, mult: multOf(id) })).sort((a, b) => b.coins - a.coins),
     peek: (pid) => D.wallets[pid] || {},
-    forget(pid) { refundBets((b) => b.from === pid || (b.kind === 'last' && b.target === pid)); D.bribes = D.bribes.filter((b) => { if (b.target !== pid) return true; wallet(b.from).coins += b.coins; return false; }); const id = pickOf(pid); if (id) picks.delete(id); for (const [k, d] of drinks) if (d.pid === pid) drinks.delete(k); },
+    forget(pid) { refundBets((b) => b.from === pid || (b.kind === 'last' && b.target === pid)); D.bribes = D.bribes.filter((b) => { if (b.target !== pid) return true; wallet(b.from).coins += b.coins; return false; }); locked.delete(pid); const id = pickOf(pid); if (id) picks.delete(id); for (const [k, d] of drinks) if (d.pid === pid) drinks.delete(k); },
     reset() { D.wallets = {}; D.form = {}; D.bets = []; D.bribes = []; save(); },
   };
 }

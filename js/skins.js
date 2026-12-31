@@ -4,6 +4,10 @@
 // To add a skin: add an entry to SKINS (and a painter if it needs a new type).
 // Later idea: a 'photo' type that paints a player's face photo onto the front.
 
+import { rng, hex, mix, paintFn, dir, hsl } from './paint.js';
+import { DESIGNS, WINNERS, MORE, CATS } from './designs.js';
+export { CATS };
+
 export const SKINS = [
   { id: 'ruby',      name: 'Ruby Swirl',     type: 'swirl',   c: ['#c3102f', '#ff7a8a', '#5a0012'] },
   { id: 'ocean',     name: 'Deep Ocean',     type: 'swirl',   c: ['#0a4c8f', '#4fd1ff', '#06213f'] },
@@ -31,6 +35,9 @@ export const SKINS = [
   { id: 'toxic',     name: 'Toxic',          type: 'spiral',  c: ['#39ff14', '#0b2b00', '#d4ff00'] },
 ];
 
+for (const k of SKINS) k.cat = 'old';
+SKINS.push(...DESIGNS); // the big box lives in designs.js
+
 // Earned, not picked: finish ahead of every other player this many times to unlock each one.
 export const UNLOCKS = [
   { id: 'champ',    name: 'Champion',    type: 'champ',   c: ['#f2b705', '#15121f', '#fff1a8'], need: 1 },
@@ -38,13 +45,17 @@ export const UNLOCKS = [
   { id: 'mirrored', name: 'Mirror Ball', type: 'mirrored', c: ['#c9d2e0', '#ffffff', '#5b6478'], need: 3 },
   { id: 'holo',     name: 'Hologram',    type: 'holo',    c: ['#b9a4ff', '#7dffe6', '#ffb3e6'], need: 5 },
   { id: 'plasma',   name: 'Plasma',      type: 'plasma',  c: ['#7a2dff', '#14002e', '#ff5adf'], need: 8 },
-];
+  ...WINNERS,
+].sort((a, b) => a.need - b.need);
+for (const k of UNLOCKS) k.cat = 'won';
 
 export const SKIN_BY_ID = Object.fromEntries([...SKINS, ...UNLOCKS].map((s) => [s.id, s]));
 
 // Material hints for the 3D renderer.
 export function skinMaterial(skin) {
-  if (skin.type === 'metal') return { metalness: 0.95, roughness: 0.18, clearcoat: 0.3 };
+  if (skin.type === 'metal' || skin.type === 'metals') return { metalness: 0.95, roughness: 0.18, clearcoat: 0.3 };
+  if (skin.type === 'glitter' || skin.id === 'w_solid') return { metalness: 0.7, roughness: 0.28, clearcoat: 0.8 };
+  if (skin.type === 'facet') return { metalness: 0.25, roughness: 0.08, clearcoat: 1.0 };
   if (skin.type === 'mirrored') return { metalness: 0.9, roughness: 0.12, clearcoat: 0.6 };
   if (skin.type === 'holo') return { metalness: 0.55, roughness: 0.16, clearcoat: 1.0 };
   if (skin.type === 'catseye') return { metalness: 0.0, roughness: 0.05, clearcoat: 1.0 };
@@ -52,32 +63,6 @@ export function skinMaterial(skin) {
 }
 
 // ---------- texture painting ----------
-function rng(seed) {
-  let s = 0; for (const ch of seed) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
-  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-function hex(c) { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-
-// Paint per-pixel with f(lon, lat) -> [r,g,b]; lon in [-PI,PI], lat in [-PI/2,PI/2]
-function paintFn(ctx, W, H, f) {
-  const img = ctx.createImageData(W, H);
-  for (let y = 0; y < H; y++) {
-    const lat = (0.5 - (y + 0.5) / H) * Math.PI;
-    for (let x = 0; x < W; x++) {
-      const lon = ((x + 0.5) / W - 0.5) * Math.PI * 2;
-      const c = f(lon, lat);
-      const i = (y * W + x) * 4;
-      img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
-// cartesian on unit sphere
-function dir(lon, lat) { const cl = Math.cos(lat); return [cl * Math.sin(lon), Math.sin(lat), cl * Math.cos(lon)]; }
-
 const PAINTERS = {
   swirl(ctx, W, H, s, r) {
     const [a, b, d] = s.c.map(hex);
@@ -262,12 +247,6 @@ function drawNumberDisc(ctx, W, H, disc, ink, n) {
   ctx.save(); ctx.translate(W / 2, H / 2 + H * 0.01); ctx.scale(0.75, 1); ctx.fillText(String(n), 0, 0); ctx.restore();
 }
 
-function hsl(h, s, l) {
-  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
-  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [f(0) * 255, f(8) * 255, f(4) * 255];
-}
-
 // ---------- photo skins ----------
 // A player's own photo or image. 'face' puts it on the front of the marble as a
 // round decal (rest of the marble in the photo's edge colour); 'wrap' wraps the
@@ -321,8 +300,9 @@ export function skinCanvas(skinId, W = 256) {
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   if (CUSTOM.has(skinId)) paintCustom(ctx, W, H, CUSTOM.get(skinId));
-  else (PAINTERS[skin.type] || PAINTERS.swirl)(ctx, W, H, skin, rng(skin.id));
+  else (skin.paint || PAINTERS[skin.type] || MORE[skin.type] || PAINTERS.swirl)(ctx, W, H, skin, rng(skin.id));
   texCache.set(key, cv);
+  if (texCache.size > 90) texCache.delete(texCache.keys().next().value); // there are hundreds of these now
   return cv;
 }
 
@@ -335,14 +315,15 @@ export function skinPreview(skinId, size = 96) {
   const sctx = src.getContext('2d', { willReadFrequently: true });
   const sd = sctx.getImageData(0, 0, src.width, src.height).data;
   const SW = src.width, SH = src.height;
-  const metal = ['metal', 'mirrored'].includes((SKIN_BY_ID[skinId] || {}).type);
+  const metal = ['metal', 'metals', 'mirrored'].includes((SKIN_BY_ID[skinId] || {}).type);
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(size, size);
   const L = norm([-0.45, 0.6, 0.65]);
   // tilt so we see a bit of the top
-  const tilt = 0.35, ct = Math.cos(tilt), st = Math.sin(tilt);
+  const kind = SKIN_BY_ID[skinId] || {}, square = ['mug', 'deco', 'flag', 'poolball'].includes(kind.type); // these have something to look at on the front
+  const tilt = square ? 0.08 : 0.35, ct = Math.cos(tilt), st = Math.sin(tilt);
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
       const x = (px + 0.5) / size * 2 - 1, y = 1 - (py + 0.5) / size * 2;
@@ -353,16 +334,16 @@ export function skinPreview(skinId, size = 96) {
       // rotate normal by tilt around X for texture lookup
       const ny = y * ct - z * st, nz = y * st + z * ct;
       const lon = Math.atan2(x, nz), lat = Math.asin(Math.max(-1, Math.min(1, ny)));
-      const tx = Math.min(SW - 1, Math.floor((lon / (Math.PI * 2) + 0.5) * SW));
-      const ty = Math.min(SH - 1, Math.floor((0.5 - lat / Math.PI) * SH));
-      const si = (ty * SW + tx) * 4;
+      const fx = (lon / (Math.PI * 2) + 0.5) * SW - 0.5 + SW, fy = Math.max(0, Math.min(SH - 1.001, (0.5 - lat / Math.PI) * SH - 0.5));
+      const x0 = Math.floor(fx) % SW, x1 = (x0 + 1) % SW, y0 = Math.floor(fy), ax = fx - Math.floor(fx), ay = fy - y0;
+      const i00 = (y0 * SW + x0) * 4, i10 = (y0 * SW + x1) * 4, i01 = i00 + SW * 4, i11 = i10 + SW * 4;
       const diff = Math.max(0, x * L[0] + y * L[1] + z * L[2]);
       const h = norm([L[0], L[1], L[2] + 1]);
-      const spec = Math.pow(Math.max(0, x * h[0] + y * h[1] + z * h[2]), metal ? 18 : 60) * (metal ? 0.9 : 1.1);
+      const spec = Math.pow(Math.max(0, x * h[0] + y * h[1] + z * h[2]), metal ? 18 : square ? 190 : 90) * (metal ? 0.9 : 0.95);
       const rim = Math.pow(1 - z, 3) * 0.25;
       const shade = 0.35 + diff * 0.75;
       const edge = Math.min(1, (1 - Math.sqrt(rr)) * size * 0.5); // anti-alias edge
-      for (let k = 0; k < 3; k++) img.data[i + k] = Math.min(255, sd[si + k] * shade + 255 * (spec + rim));
+      for (let k = 0; k < 3; k++) { const c = (sd[i00 + k] * (1 - ax) + sd[i10 + k] * ax) * (1 - ay) + (sd[i01 + k] * (1 - ax) + sd[i11 + k] * ax) * ay; img.data[i + k] = Math.min(255, c * shade + 255 * (spec + rim)); }
       img.data[i + 3] = 255 * edge;
     }
   }

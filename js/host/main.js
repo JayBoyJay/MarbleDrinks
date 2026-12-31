@@ -38,7 +38,7 @@ const state = {
   phase: 'lobby',
   players: new Map(Object.entries(store.load('players', {})).map(([pid, p]) => [pid, { ...p, connected: false, ready: false }])),
   tally: store.load('tally', {}),
-  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, show: true, specials: true, weather: 'random', banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
+  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, show: 'lots', specials: true, weather: 'random', banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
   track: null,
   sim: null,
   raceTime: 0,
@@ -51,6 +51,8 @@ const state = {
 
 // settings saved by older versions: switch them to the new per-player split screen once
 if ((state.settings.v || 0) < 3) { state.settings.camera = 'carousel'; state.settings.mode = 'betting'; state.settings.v = 3; store.save('settings', state.settings); }
+
+if (typeof state.settings.show === 'boolean') state.settings.show = state.settings.show ? 'lots' : 'off';
 
 function savePlayers() {
   const out = {};
@@ -111,6 +113,7 @@ const net = new HostNet({
   onStatus: (text, ok) => { netStatus = ok ? '' : text; renderJoin(); },
   onReady: () => { renderJoin(); pushViews(); checkAi(); },
 });
+net.missing = () => [...state.players.values()].some((p) => !p.connected && !p.out);
 let netStatus = 'Connecting…';
 function sendTo(pid, msg) { net.send(pid, msg); }
 const sfx = new Sfx();
@@ -170,7 +173,7 @@ function freeSkin() {
 
 function onPhone(pid, msg) {
   let p = state.players.get(pid);
-  if (party.onPhone(pid, msg, p)) { if (['claim', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); if (msg.t === 'bribe' || msg.t === 'unbribe') { if (state.phase === 'results') renderResults(); } return; }
+  if (party.onPhone(pid, msg, p)) { if (['claim', 'lock', 'dip', 'drink', 'vouch'].includes(msg.t)) renderDraft(true); if (msg.t === 'bribe' || msg.t === 'unbribe') { if (state.phase === 'results') renderResults(); } return; }
   if (msg.t === 'react') { react(pid, msg.i); return; }
   const mb = marbleOf(pid);
   switch (msg.t) {
@@ -338,7 +341,7 @@ function renderLobby() {
   $('botCount').textContent = state.settings.bots;
   for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials'], ['wxSeg', 'weather'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
     for (const b of $(seg).querySelectorAll('button')) {
-      const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight', 'show', 'specials'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
+      const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight', 'specials'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
       b.classList.toggle('on', state.settings[key] === val);
     }
   }
@@ -410,7 +413,8 @@ function bindLobby() {
   for (const b of $('aiSeg').querySelectorAll('button')) b.onclick = () => { state.settings.aiWriter = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); checkAi(); };
   for (const [sel, i] of [['voiceSel', 0], ['voiceSel2', 1]]) $(sel).onchange = () => { state.settings.voices.kitten[i] = $(sel).value; applyVoiceSettings(); saveSettings(); };
   $('aiModel').onchange = () => { state.settings.aiModel = $('aiModel').value; saveSettings(); };
-  for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
+  for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['specSeg', 'specials']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
+  for (const b of $('showSeg').querySelectorAll('button')) b.onclick = () => { state.settings.show = b.dataset.v; applySound(); saveSettings(); };
   for (const b of $('modeSeg').querySelectorAll('button')) b.onclick = () => {
     if (state.settings.mode === b.dataset.v) return;
     state.settings.mode = b.dataset.v; state.settings.camera = betting() ? 'carousel' : 'players'; director.style = state.settings.camera;
@@ -459,7 +463,7 @@ function bindLobby() {
     if (e.key === 'Enter' && state.phase === 'lobby' && !$('startBtn').disabled) $('startBtn').click();
   });
 }
-function applySound() { sfx.set(state.settings.sfx, state.settings.vol); midnight.enabled = state.settings.midnight; cinema.enabled = state.settings.show; }
+function applySound() { sfx.set(state.settings.sfx, state.settings.vol); midnight.enabled = state.settings.midnight; cinema.enabled = state.settings.show !== 'off'; cinema.lots = state.settings.show !== 'one'; }
 // every track part, tap to ban or bring back
 function renderParts() {
   const box = $('partChips'); box.textContent = '';
@@ -535,7 +539,7 @@ const flipped = () => state.special?.id === 'flip';
 // betting mode: a fresh track and a fresh draw of sixteen marbles to pick from
 function startDraft() {
   state.phase = 'draft'; state.draftT = DRAFT_TIME; state.sim = null; draftSig = ''; planSpecial();
-  party.draw();
+  party.draw(); world.prepare(party.field);
   director.setMode('orbit');
   show('draft'); renderDraft(true); pushViews(); sfx.play('pop');
 }
@@ -918,7 +922,7 @@ function handleEvents() {
     else if (e.type === 'blocked' && !rateLimited('blk', 2)) {
       sfx.play('shield'); caster.line('blocked', { a: name(e.id) }, 1.9, 2.5); feedLine(`🛡️ ${name(e.id)}'s shield blocked it!`); const at = world.marblePos(e.id); if (at) world.puff(at, '#3de1ff', 10, 1); }
     else if (e.type === 'finish') {
-      if (e.place === 1) cinema.crossed();
+      cinema.crossed(e.id);
       if (flipped()) { if (e.place === 1) { caster.line('flipFirst', { a: name(e.id) }, 4, 5); state.winnerTime = state.raceTime; feedLine(`🙃 ${name(e.id)} is home first. Bad luck!`); } sfx.play('tick'); continue; }
       if (e.place === 1) caster.line('win', { a: name(e.id), track: THEMES[sim.track.theme].name }, 4, 5);
       else if (e.place === 2) {
@@ -1116,13 +1120,13 @@ function renderDraft(force) {
   const grid = $('draftGrid'); grid.textContent = ''; grid.classList.toggle('many', party.field.length > 16);
   for (const f of party.field) {
     const c = party.marbleCard(f), pid = party.picks.get(f.id), d = document.createElement('div');
-    d.className = 'dcard' + (pid ? ' taken' : '') + (c.by ? ' made' : '');
+    d.className = 'dcard' + (pid ? ' taken' : '') + (pid && party.isLocked(pid) ? ' locked' : '') + (c.by ? ' made' : '');
     d.innerHTML = '<img alt=""><div class="dn"></div><div class="df"></div><div class="dw"></div>';
     d.querySelector('img').src = skinPreview(c.skin, 128);
     d.querySelector('.dn').textContent = c.name;
     d.querySelector('.df').textContent = c.form.length ? 'Last: ' + c.form.join(' · ') : c.by ? `by ${c.by}` : 'First race';
     const bonus = pid ? party.bonusOn(pid, f.id) : 1;
-    d.querySelector('.dw').textContent = pid ? nameOf(pid) + (bonus > 1 ? `  🔥×${bonus}` : '') : 'Free';
+    d.querySelector('.dw').textContent = pid ? (party.isLocked(pid) ? '🔒 ' : '') + nameOf(pid) + (bonus > 1 ? `  🔥×${bonus}` : '') : 'Free';
     grid.appendChild(d);
   }
   const rich = $('richList'); rich.textContent = '';
@@ -1130,8 +1134,8 @@ function renderDraft(force) {
     const d = document.createElement('div'); d.innerHTML = '<span></span><b></b>';
     d.querySelector('span').textContent = r.name; d.querySelector('b').textContent = `${r.coins} 🪙`; rich.appendChild(d);
   }
-  const ch = connectedHumans(), n = ch.filter((p) => party.pickOf(p.pid)).length;
-  $('draftNote').textContent = ch.length ? `${n} of ${ch.length} have picked. No pick means you sit this one out.` : 'Scan the code to join. The marbles race either way.';
+  const ch = connectedHumans(), n = ch.filter((p) => party.isLocked(p.pid)).length;
+  $('draftNote').textContent = ch.length ? n === ch.length ? 'Everybody’s locked in. Here we go!' : `${n} of ${ch.length} locked in. We start as soon as everybody has.` : 'Scan the code to join. The marbles race either way.';
 }
 
 // ---------------- the carousel strip's captions ----------------
@@ -1165,8 +1169,8 @@ function frame(now) {
 
   if (state.phase === 'draft') {
     state.draftT -= dt;
-    // everyone's in: don't make them wait
-    if (state.draftT > 4 && state.draftT < DRAFT_TIME - 3 && party.everyonePicked()) state.draftT = 4;
+    // everyone's locked in: don't make them wait
+    if (state.draftT > 2.6 && state.draftT < DRAFT_TIME - 2 && party.everyoneLocked()) state.draftT = 2.6;
     const sec = Math.ceil(state.draftT);
     if (sec !== state.draftSec) { state.draftSec = sec; renderDraft(sec % 3 === 0); if (sec <= 5 && sec > 0) sfx.play('tick'); pushViews(); }
     if (state.draftT <= 0) startCountdown();
@@ -1205,7 +1209,7 @@ function frame(now) {
     if (posT > 0.1) { posT = 0; broadcastPositions(); }
   }
   if (state.phase === 'finishing') {
-    sim.update(dt, false); cinema.record(); if (cinema.photo && !cinema.photo.done) cinema.speed(sim, dt);
+    sim.update(dt, false); cinema.record(); if (cinema.photo) cinema.speed(sim, dt, false);
     state.finishT -= dt;
     if (state.finishT <= 0) finishRace();
   }

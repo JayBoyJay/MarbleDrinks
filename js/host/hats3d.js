@@ -1,6 +1,7 @@
 // 3D hat models, built from simple shapes. Each hat's base sits at y = 0,
 // sized for a marble of radius 0.45.
 import * as THREE from 'three';
+import { buildTopper } from './toppers.js';
 
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, ...extra });
 const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
@@ -161,19 +162,42 @@ Object.assign(BUILDERS, {
   },
 });
 
+// Parts that move, by name; everything else in a topper is melted down into as few
+// pieces as possible, since every marble's topper gets drawn again on every split screen.
+const MOVES = {
+  spin: (o, t) => { o.rotation.y = t * 14; }, turn: (o, t) => { o.rotation.y = t * 1.8; }, wheel: (o, t) => { o.rotation.z = t * 3.2; },
+  bob: (o, t) => { o.position.y = (o.userData.y ?? 0.24) + Math.sin(t * 3) * 0.04; }, sway: (o, t) => { o.rotation.z = (o.userData.rz || 0) + Math.sin(t * 2.3) * 0.11; },
+  pulse: (o, t) => { o.scale.setScalar(1 + 0.11 * Math.sin(t * 5)); }, flame: (o, t) => { o.scale.set(1, 0.8 + 0.5 * Math.abs(Math.sin(t * 23)), 1); },
+  flapL: (o, t) => { o.rotation.y = 0.25 + 0.5 * Math.sin(t * 8); }, flapR: (o, t) => { o.rotation.y = -0.25 - 0.5 * Math.sin(t * 8); },
+  fizz0: (o, t) => fizz(o, t, 0), fizz1: (o, t) => fizz(o, t, 1),
+};
+const fizz = (o, t, k) => { o.rotation.set(t * 9 + k, t * 7, t * 11); o.scale.setScalar(0.75 + 0.35 * Math.abs(Math.sin(t * 31 + k * 2))); };
+function melt(root) {
+  const out = new THREE.Group(), lots = new Map(), v = new THREE.Vector3(), N = new THREE.Matrix3();
+  const pour = (mesh, M) => {
+    const m = mesh.material; if (m.map) { const c = new THREE.Mesh(mesh.geometry, m); M.decompose(c.position, c.quaternion, c.scale); c.castShadow = mesh.castShadow; out.add(c); return; }
+    const glow = m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() ? m.emissive.getHex() + '*' + m.emissiveIntensity : '', key = [m.type, m.roughness, m.metalness, glow, m.side, m.opacity, m.flatShading].join('|');
+    let L = lots.get(key); if (!L) { const w = m.clone(); w.color.set(0xffffff); w.vertexColors = true; if (m.opacity < 1) w.depthWrite = false; lots.set(key, L = { w, p: [], n: [], c: [], shadow: mesh.castShadow }); }
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry, P = g.attributes.position, Q = g.attributes.normal, flip = M.determinant() < 0; N.getNormalMatrix(M);
+    for (let i = 0; i < P.count; i++) { const j = flip ? i - (i % 3) + (2 - (i % 3)) : i; v.fromBufferAttribute(P, j).applyMatrix4(M); L.p.push(v.x, v.y, v.z); v.fromBufferAttribute(Q, j).applyMatrix3(N).normalize(); L.n.push(v.x, v.y, v.z); L.c.push(m.color.r, m.color.g, m.color.b); }
+  };
+  const walk = (o, M) => { for (const c of o.children) {
+    c.updateMatrix(); const W = M.clone().multiply(c.matrix);
+    if (MOVES[c.name]) { const q = c.isMesh ? new THREE.Mesh(c.geometry, c.material) : melt(c); q.name = c.name; W.decompose(q.position, q.quaternion, q.scale); q.userData = { ...c.userData, rz: c.rotation.z }; q.castShadow = c.castShadow; out.add(q); } else { if (c.isMesh) pour(c, W); walk(c, W); }
+  } };
+  walk(root, new THREE.Matrix4());
+  for (const L of lots.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(L.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(L.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3)); const m = new THREE.Mesh(g, L.w); m.castShadow = L.shadow; out.add(m); }
+  return out;
+}
+
+const made = new Map(); // each topper is built once, then copied
 export function makeHat(id) {
-  const b = BUILDERS[id];
-  if (!b) return null;
-  const g = b();
-  g.userData.hat = id;
+  if (!made.has(id)) { const raw = BUILDERS[id] ? BUILDERS[id]() : buildTopper(id); made.set(id, raw ? melt(raw) : null); }
+  const t = made.get(id); if (!t) return null;
+  const g = t.clone(true); g.userData.hat = id; g.userData.moves = [];
+  g.traverse((o) => { if (MOVES[o.name]) g.userData.moves.push(o); });
   return g;
 }
 
-// gentle idle animation: propellers spin, halos bob
-export function animateHat(g, t) {
-  const spin = g.getObjectByName('spin'); if (spin) spin.rotation.y = t * 14;
-  const bob = g.getObjectByName('bob'); if (bob) bob.position.y = (bob.userData.y ?? 0.24) + Math.sin(t * 3) * 0.04;
-  const turn = g.getObjectByName('turn'); if (turn) turn.rotation.y = t * 1.8;
-  const flame = g.getObjectByName('flame'); if (flame) flame.scale.set(1, 0.8 + 0.5 * Math.abs(Math.sin(t * 23)), 1);
-  for (const k of [0, 1]) { const z = g.getObjectByName('fizz' + k); if (z) { z.rotation.set(t * 9 + k, t * 7, t * 11); z.scale.setScalar(0.75 + 0.35 * Math.abs(Math.sin(t * 31 + k * 2))); } }
-}
+// gentle idle animation: propellers spin, halos bob, wings flap
+export function animateHat(g, t) { for (const o of g.userData.moves || []) MOVES[o.name](o, t); }

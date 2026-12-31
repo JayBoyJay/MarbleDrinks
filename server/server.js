@@ -229,8 +229,8 @@ wss.on('connection', (ws) => {
       } else if (msg.t === 'phone') {
         let pid = typeof msg.pid === 'string' && /^[a-z0-9]{6,20}$/.test(msg.pid) ? msg.pid : crypto.randomBytes(5).toString('hex');
         const old = phones.get(pid);
-        if (old && old !== ws) { old.replaced = true; send(old, { t: 'moved' }); old.close(); }
-        ws.role = 'phone'; ws.pid = pid; phones.set(pid, ws);
+        if (old && old !== ws) { old.replaced = true; if (!msg.sid || old.sid !== msg.sid) send(old, { t: 'moved' }); old.close(); } // the same page coming back just takes over
+        ws.role = 'phone'; ws.pid = pid; ws.sid = msg.sid; phones.set(pid, ws);
         send(ws, { t: 'welcome', pid, host: !!host });
         send(host, { t: 'phone-connect', pid });
       }
@@ -238,6 +238,7 @@ wss.on('connection', (ws) => {
     }
 
     if (ws.role === 'phone') {
+      if (msg.t === 'hi') { send(ws, { t: 'hey', n: msg.n }); return; }
       send(host, { t: 'phone-msg', pid: ws.pid, msg });
     } else if (ws.role === 'host') {
       if (msg.t === 'send') send(phones.get(msg.pid), msg.msg);
@@ -266,6 +267,7 @@ setInterval(() => {
     try { ws.ping(); } catch {}
   }
 }, 15000);
+setInterval(() => { for (const p of phones.values()) send(p, { t: 'ping' }); }, 2000); // so a phone can tell when its line has died
 wss.on('connection', (ws) => { ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; }); });
 
 server.listen(PORT, '0.0.0.0', () => {

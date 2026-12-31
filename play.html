@@ -154,7 +154,7 @@
   <!-- lobby -->
   <section id="s-lobby" class="hidden">
     <div class="card me">
-      <div class="mewrap"><img id="meImg" alt=""><span class="hatbadge" id="meHat"></span></div>
+      <div class="mewrap" id="meWear"></div>
       <div style="min-width:0; flex:1">
         <div class="nm" id="meName"></div>
         <div class="sk" id="meSkin"></div>
@@ -170,14 +170,16 @@
     <div class="card hidden" id="nameCard">
       <div class="label">Name your marble</div>
       <input id="mName" maxlength="14" placeholder="Marble name" autocomplete="off" enterkeyhint="done">
-      <div class="dim" style="font-weight:600; font-size:14px; margin-top:8px">It goes in the hat with the rest. 16 are drawn each race, and anyone can back it.</div>
+      <div class="dim" style="font-weight:600; font-size:14px; margin-top:8px">It goes into the draw with the rest. 16 come out each race, and anyone can back one.</div>
     </div>
     <div class="card">
-      <div class="label" id="skinLabel">Pick your marble</div>
+      <div class="phd"><div class="label" id="skinLabel">Pick your marble</div><button id="skinDice">🎲 Surprise me</button></div>
+      <div class="chips" id="skinCats"></div>
       <div class="skins" id="skins"></div>
     </div>
     <div class="card">
-      <div class="label">Pick a hat</div>
+      <div class="phd"><div class="label">Put something on top</div><button id="hatDice">🎲 Surprise me</button></div>
+      <div class="chips" id="hatCats"></div>
       <div class="hats" id="hats"></div>
     </div>
     <div class="card">
@@ -190,10 +192,11 @@
   <!-- betting: pick a marble -->
   <section id="s-draft" class="hidden">
     <div class="dhd"><b>Pick your marble</b><span id="dTime"></span></div>
+    <p id="dHelp" class="dim"></p>
     <button id="dStick" class="stick hidden"></button>
     <div class="mgrid" id="dGrid"></div>
     <button id="dDesign"></button>
-    <p class="center dim" style="font-size:14px; font-weight:600">One backer per marble. Don't pick and you sit this one out.</p>
+    <p class="center dim" style="font-size:14px; font-weight:600">One backer per marble. If time runs out, your pick still counts. Don't pick and you sit this one out.</p>
   </section>
 
   <!-- betting: mini-games -->
@@ -320,10 +323,10 @@
 </div>
 
 <script type="module">
-import { SKINS, UNLOCKS, SKIN_BY_ID, skinPreview, registerCustomSkin, customSkinId, isCustomSkin, skinName } from './js/skins.js';
+import { skinPreview, registerCustomSkin, customSkinId, isCustomSkin, skinName } from './js/skins.js';
 import { buildTrackFromSeed, THEMES, DS, MARBLE_R } from './js/host/track.js';
 import { gateAmp } from './js/host/sim.js';
-import { HATS } from './js/hats.js';
+import { createPicker } from './js/phone/picker.js';
 import { POWERS } from './js/powers.js';
 import { PhoneNet, detectLocalServer } from './js/net.js';
 import { createPartyPhone } from './js/phone/party.js';
@@ -342,8 +345,7 @@ const $ = (id) => document.getElementById(id);
   }
 }
 let pid = localStorage.getItem('mm:pid');
-let moved = false;
-let view = null, hostUp = true, lastPhase = null, lastCount = null, editing = false;
+let view = null, wasIn = null, leftAt = 0, hostUp = true, lastPhase = null, lastCount = null, editing = false;
 
 // connection to the race screen: peer-to-peer with a game code (online), or the local Wi-Fi server
 const net = new PhoneNet({ onMsg: (m) => onMsg(m), onStatus: (t) => setConn(t) });
@@ -358,9 +360,15 @@ function onMsg(m) {
     else if (!view) showJoin();
   } else if (m.t === 'nohost') { hostUp = false; setConn('The race screen closed. Waiting for it to come back…'); }
   else if (m.t === 'hostup') { hostUp = true; setConn(''); }
-  else if (m.t === 'moved') { moved = true; net.moved = true; setConn('You opened the game somewhere else (like the secure link). Use that tab.'); }
-  else if (m.t === 'kicked') { view = null; showJoin(); setConn('You were removed from the game. Join again any time.'); }
-  else if (m.t === 'view') { view = m; if (m.field) radarField(m.field); render(); }
+  else if (m.t === 'moved') setConn('You’re playing in another tab. Tap here to play in this one.');
+  else if (m.t === 'kicked') { view = null; wasIn = null; showJoin(); setConn('You were removed from the game. Join again any time.'); }
+  else if (m.t === 'view') {
+    // the TV crashed and forgot us: walk straight back in, same name, marble and hat
+    if (m.you.joined) wasIn = m.you;
+    else if (wasIn && Date.now() - leftAt < 5000) wasIn = null;
+    else if (wasIn) { const w = wasIn; wasIn = null; send({ t: 'join', name: w.name }); if (w.skin && !isCustomSkin(w.skin)) send({ t: 'skin', skin: w.skin }); if (w.hat) send({ t: 'hat', hat: w.hat }); return; }
+    view = m; if (m.field) radarField(m.field); render();
+  }
   else if (m.t === 'pos') radarPos(m);
   else pp.onMsg(m);
 }
@@ -375,7 +383,8 @@ function dock(text, cls, onclick) {
 
 // betting mode: tabs, mini-games, shop, stats and bribes
 const pp = createPartyPhone({ send, buzz, showSection, dock, rerender: () => { if (view) render(); } });
-$('leaveBtn').onclick = () => { if (confirm('Leave the game? Your coins and points are kept if you come back.')) { send({ t: 'leave' }); lastPhase = null; } };
+const picker = createPicker({ send, buzz, pic: (id, size) => pp.pic(id, size), openPhoto: () => openPhotoSheet() });
+$('leaveBtn').onclick = () => { if (confirm('Leave the game? Your coins and points are kept if you come back.')) { leftAt = Date.now(); send({ t: 'leave' }); lastPhase = null; } };
 $('dipBtn').onclick = () => { send({ t: 'dip' }); buzz([30, 30, 60]); };
 
 function showJoin() {
@@ -414,30 +423,9 @@ function render() {
 function renderLobby() {
   showSection('s-lobby');
   const v = view;
-  $('meImg').src = pp.pic(v.you.skin, 168);
   $('meName').textContent = v.you.name;
   $('meSkin').textContent = skinName(v.you.skin) + (v.track ? ' · next: ' + v.track.name : '');
-  const grid = $('skins');
-  if (!grid.children.length) {
-    const t = document.createElement('div'); t.className = 'skin photo'; t.dataset.id = 'photo';
-    t.innerHTML = `<div class="cam">📷</div><div>Your photo</div>`;
-    t.onclick = () => openPhotoSheet();
-    grid.appendChild(t);
-    for (const s of [...UNLOCKS, ...SKINS]) {
-      const d = document.createElement('div'); d.className = 'skin'; d.dataset.id = s.id;
-      d.innerHTML = `<img alt=""><div></div>`;
-      d.querySelector('img').src = skinPreview(s.id, 128);
-      d.querySelector('div').textContent = s.name;
-      d.onclick = () => { if (!d.classList.contains('taken')) { send({ t: 'skin', skin: s.id }); buzz(15); } };
-      grid.appendChild(d);
-    }
-  }
-  const taken = new Set(v.taken);
-  for (const d of grid.children) { d.classList.toggle('sel', d.dataset.id === v.you.skin || (d.dataset.id === 'photo' && isCustomSkin(v.you.skin))); d.classList.toggle('taken', taken.has(d.dataset.id)); }
-  // skins you earn by beating everyone else
-  UNLOCKS.forEach((s) => { const d = [...grid.children].find((x) => x.dataset.id === s.id), shut = (v.you.crowns || 0) < s.need, t = shut ? `🔒 ${s.need} win${s.need > 1 ? 's' : ''}` : s.name; d.classList.toggle('locked', shut); if (d.lastElementChild.textContent !== t) d.lastElementChild.textContent = t; });
-  const cam = grid.querySelector('.photo .cam');
-  if (v.you.hasPhoto) cam.innerHTML = `<img src="${pp.pic(customSkinId(pid), 128)}" alt="" style="width:100%">`;
+  picker.render(v, pid);
   const pl = $('plist'); pl.textContent = '';
   for (const p of v.players) {
     const e = document.createElement('div'); e.className = 'pl' + (p.ready ? ' r' : '') + (p.connected ? '' : ' off');
@@ -446,17 +434,6 @@ function renderLobby() {
     e.querySelector('span').textContent = p.name + (p.you ? ' (you)' : '');
     pl.appendChild(e);
   }
-  const hg = $('hats');
-  if (!hg.children.length) for (const h of HATS) {
-    const b = document.createElement('div'); b.className = 'hat'; b.dataset.id = h.id;
-    b.innerHTML = '<span></span><small></small>';
-    b.querySelector('span').textContent = h.icon; b.querySelector('small').textContent = h.name;
-    b.onclick = () => { send({ t: 'hat', hat: h.id }); buzz(15); };
-    hg.appendChild(b);
-  }
-  for (const b of hg.children) b.classList.toggle('sel', b.dataset.id === (v.you.hat || 'none'));
-  const hat = HATS.find((h) => h.id === v.you.hat);
-  $('meHat').textContent = hat && hat.id !== 'none' ? hat.icon : '';
   renderTiltCard();
   pp.designUi();
   $('leaveBtn').parentElement.classList.toggle('hidden', pp.designing);
@@ -1023,7 +1000,8 @@ function buzz(p) { try { navigator.vibrate?.(p); } catch {} }
 
 // keep the screen awake where supported
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); if (!net.isOpen()) net.reconnectNow(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+$('conn').onclick = () => { if (!net.isOpen()) net.reconnectNow(); };
 wake();
 
 // back from rename

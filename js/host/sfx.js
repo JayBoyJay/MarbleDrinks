@@ -95,6 +95,7 @@ const SOUNDS = {
   shield: { run: (s) => { s.tone(760, 0.4, { vol: 0.13 }); s.tone(1140, 0.5, { vol: 0.1, at: 0.05 }); } },
   coin: { gap: 0.07, run: (s) => { s.tone(988, 0.08, { type: 'square', vol: 0.06 }); s.tone(1319, 0.32, { type: 'square', vol: 0.06, at: 0.08 }); } },
   slowmo: { gap: 1, run: (s) => { s.tone(420, 1.5, { type: 'sawtooth', vol: 0.07, to: 62 }); s.burst(1.6, { f: 1800, to: 160, q: 1.2, vol: 0.3, attack: 0.05 }); } },
+  lock: { gap: 0.1, run: (s) => { s.burst(0.05, { f: 900, q: 2, vol: 0.55 }); s.burst(0.07, { f: 380, q: 2, vol: 0.7, at: 0.09 }); s.tone(330, 0.16, { type: 'triangle', vol: 0.12, at: 0.1, to: 660 }); } },
   shutter: { gap: 0.3, run: (s) => { s.burst(0.05, { type: 'highpass', f: 3400, vol: 0.5 }); s.burst(0.07, { f: 1700, vol: 0.4, at: 0.09 }); s.tone(2600, 0.5, { vol: 0.03, to: 5200, at: 0.12 }); } },
   drumroll: { gap: 1, run: (s) => { for (let i = 0; i < 46; i++) s.burst(0.06, { f: 260 + R() * 90, q: 1.1, vol: 0.12 + i * 0.006, at: i * 0.044 }); s.burst(1.1, { type: 'highpass', f: 5200, vol: 0.2, at: 2.05 }); s.tone(110, 0.4, { vol: 0.4, to: 48, at: 2.05 }); } },
   tick: { gap: 0.2, run: (s) => s.tone(1100, 0.05, { type: 'square', vol: 0.05 }) },
