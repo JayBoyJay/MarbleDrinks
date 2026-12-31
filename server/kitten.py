@@ -9,7 +9,9 @@ Setup (once):
     (Kitten TTS needs espeak-ng for pronunciation: https://github.com/espeak-ng/espeak-ng/releases)
 
 Run:
-    python server/kitten.py            (listens on http://127.0.0.1:8190)
+    python server/kitten.py            (for a game on this computer: http://127.0.0.1:8190)
+    python server/kitten.py --share    (for a game on another computer in the house; it prints
+                                        the address to type into the lobby)
     KITTEN_MODEL=KittenML/kitten-tts-mini-0.8 python server/kitten.py   (bigger model)
 
 start.bat and `node server/server.js` find it on port 8190 automatically.
@@ -22,7 +24,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HOST = os.environ.get('KITTEN_HOST', '127.0.0.1')
+HOST = os.environ.get('KITTEN_HOST') or ('0.0.0.0' if '--share' in sys.argv[1:] else '127.0.0.1')
 PORT = int(os.environ.get('KITTEN_PORT', '8190'))
 MODEL = os.environ.get('KITTEN_MODEL', 'KittenML/kitten-tts-nano-0.1')
 # The model lives in a Hugging Face style cache inside server/models/hub, so it runs offline
@@ -144,7 +146,28 @@ def to_wav(audio, rate):
     return buf.getvalue()
 
 
+def my_address():
+    """This computer's address on the home network (nothing is actually sent)."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('10.255.255.255', 1))
+        return s.getsockname()[0]
+    except OSError:
+        return socket.gethostname()
+    finally:
+        s.close()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def do_OPTIONS(self):  # a browser asking whether a web page may talk to us
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Max-Age', '86400')
+        self.end_headers()
+
     def _json(self, code, obj):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -193,7 +216,11 @@ if __name__ == '__main__':
         print(f'Could not load Kitten TTS: {e}', file=sys.stderr)
         print('The game still runs; the commentary will show as captions only.', file=sys.stderr)
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f'Kitten TTS listening on http://{HOST}:{PORT}', flush=True)
+    if HOST in ('127.0.0.1', 'localhost'):
+        print(f'Kitten TTS listening on http://{HOST}:{PORT} (this computer only; add --share for others)', flush=True)
+    else:
+        print(f'Kitten TTS is ready for the game. In the lobby, under Commentary booth, choose\n'
+              f'"Another one" and type:  {my_address()}' + ('' if PORT == 8190 else f':{PORT}'), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

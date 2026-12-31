@@ -4,7 +4,7 @@
 // Race events become lines; each line has an energy level that speeds up and
 // lifts the delivery. Lines are queued by priority and dropped when stale, so
 // the booth keeps up with the race instead of reading old news.
-// Voices are Kitten TTS (through the local server). Every line is also shown as a caption.
+// Voices are Kitten TTS, on this computer or another one. Every line is also shown as a caption.
 // Optionally a local AI model writes Dusty's colour lines in quiet moments.
 import { POWERS } from '../powers.js';
 import { KittenEngine, stopAudio } from './voices.js';
@@ -218,15 +218,16 @@ export class Commentator {
     this.lastSaid = now;
     this.onCaption(item.text, BOOTH[item.speaker]);
     const voice = this.voiceNames[item.speaker] || '';
+    let spoke = false;
     try {
       await Promise.race([
         this.engine.speak(item.text, { voice, speaker: item.speaker, energy: item.energy }),
         new Promise((r) => setTimeout(r, 2500 + item.text.length * 120)),
       ]);
-    } catch (e) {
-      // no voice server or Kitten isn't running: the caption above still shows the line
-      if (!this.engine.warned) { this.engine.warned = true; this.onStatus(`Voice unavailable (${e.message || e}). Captions only.`); }
-    }
+      spoke = true;
+    } catch { /* no voices: the caption above still shows the line */ }
+    // with nobody speaking, leave the caption up long enough to read
+    if (!spoke) { const left = Math.min(4200, 900 + item.text.length * 42) - (performance.now() - now); if (left > 0) await new Promise((r) => setTimeout(r, left)); }
     if (this.current === item) { this.current = null; this.lastSaid = performance.now(); setTimeout(() => this.pump(), 120); }
   }
 

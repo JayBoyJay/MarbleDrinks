@@ -134,3 +134,6 @@ body.cine #hud, body.cine #carousel, body.cine #joinMini, body.cine #results { d
 .dgrid:not(.many) .dcard .dn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.08; }
 /* the commentary stays clear of the black bars during slow-mo and replays */
 body.cine .subtitle, body.cine .subtitle.side { bottom: 11vh; left: 50%; z-index: 8; }
+/* where the voices come from */
+#voiceHost { width: 100%; max-width: 210px; box-sizing: border-box; padding: 8px 11px; font: 600 15px system-ui, sans-serif; color: #fff; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 9px; } #voiceHost::placeholder { color: rgba(255, 255, 255, 0.4); } #voiceHost:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+#voiceHostRow { text-align: right; } #voiceStatus { line-height: 1.4; } #voiceConnect:disabled { opacity: 0.5; }

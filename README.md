@@ -135,9 +135,21 @@ Two commentators call every race: **Ray Marbles** on play-by-play (overtakes, po
 
 ### Voices: Kitten TTS
 
-The booth speaks with **Kitten TTS**, a small text-to-speech model that runs on your own computer. Pick the two voices for Ray and Dusty in the lobby, then use **Test the booth** to hear them.
+The booth speaks with **Kitten TTS**, a small text-to-speech model that runs on your own computer, or on another one in the house. Pick the two voices for Ray and Dusty in the lobby, then use **Test the booth** to hear them. It works from the online version (GitHub Pages) as well as the local one.
 
-- It needs the local version (`start.bat`). The online version (GitHub Pages) shows the commentary as captions only.
+**On another computer:**
+
+1. On that computer, run `python server/kitten.py --share`. It prints the address to type in. (Without `--share` it only answers the computer it's on. On an older copy use `KITTEN_HOST=0.0.0.0 python server/kitten.py`.) If that computer has a firewall, allow port 8190, for example `sudo ufw allow 8190/tcp`.
+2. In the lobby, under **Commentary booth**, set **Voices from** to *Another one*, type the address (such as `192.168.1.20` or `aipc.local`) and press **Connect**.
+3. Playing online, Chrome or Edge asks whether the page may connect to devices on your local network. Choose **Allow**. It remembers, and next time the booth connects by itself.
+
+- The online version needs an up-to-date Chrome or Edge (142 or later) to reach another computer. Other browsers refuse, unless that computer has an `https://` address. The local version works in any browser.
+- Other Kitten TTS servers work too, if they have the OpenAI-style `/v1/audio/speech` address. The port is found by itself if it's 8190, 8005 or 8000; otherwise add it, like `192.168.1.20:9000`. Online, they also need to allow web pages (CORS).
+- If the voice computer goes to sleep, the booth carries on with captions and picks up again when it's back.
+
+**Setting up Kitten TTS:**
+
+
 - One-time setup (Windows): install **Python 3.12** from python.org. Kitten TTS doesn't install on Python 3.13 yet. Then, in the MarbleDrinks folder, run:
   ```
   py -3.12 -m venv server\venv
@@ -156,7 +168,7 @@ With a local AI model running, Dusty writes fresh colour commentary from the liv
 - **Ollama:** install it, then run `ollama pull llama3.2` (or `gemma3:4b`). The game finds it on port 11434.
 - **LM Studio:** load a small model and start its server, then run the game with `LLM_URL=http://localhost:1234/v1/chat/completions npm start`.
 
-Both of these run through the local server (`start.bat`), because a website on GitHub Pages can't talk to programs on your computer. Turn **AI banter** on in the lobby and pick the model. If the AI is slow or not running, the booth falls back to the scripted lines.
+Both of these run through the local server (`start.bat`), not the online version. Turn **AI banter** on in the lobby and pick the model. If the AI is slow or not running, the booth falls back to the scripted lines.
 
 ## Designs and toppers
 
@@ -335,10 +347,10 @@ js/host/
 js/phone/               betting tabs, mini-games and the design picker
 assets/, tools/         topper pictures for the phones, and the page that makes them
 css/                   styles for the betting screens
-  voices.js             Kitten TTS voices (through the local server)
+  voices.js             Kitten TTS voices, from this computer or another one
 vendor/                 three.js r170
 server/server.js        optional local Wi-Fi server (also the voice/AI proxy)
-server/kitten.py         Kitten TTS voice service the local server talks to
+server/kitten.py         Kitten TTS voice service (add --share for a game on another computer)
 server/lib/             bundled ws (WebSocket) and QR encoder, so no npm install is needed
 start.bat               starts the local server on Windows
 ```

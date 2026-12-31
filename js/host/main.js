@@ -17,7 +17,7 @@ import { HostNet } from '../net.js';
 import { qrSvg } from '../qr.js';
 import { HATS, HAT_IDS } from '../hats.js';
 import { Commentator, NTH, BOOTH, words } from './commentator.js';
-import { KITTEN_VOICES, DEFAULT_VOICES } from './voices.js';
+import { DEFAULT_VOICES } from './voices.js';
 
 const $ = (id) => document.getElementById(id);
 const BOT_NAMES = ['Rollo', 'Clink', 'Pebbles', 'Sir Bounce', 'Glassy', 'Swirly', 'Mibs', 'Bonk', 'Taw', 'Shooter'];
@@ -84,6 +84,8 @@ function clearThumbs(skin) { for (const k of [...thumbCache.keys()]) if (k.start
 const world = new World($('scene'));
 const director = new Director(world);
 let subTimer = null;
+let voiceNote = '', aiNote = '';
+function showBoothNotes() { $('voiceStatus').textContent = voiceNote; $('aiStatus').textContent = aiNote; }
 const caster = new Commentator({
   onCaption: (text, who) => {
     const el = $('subtitle');
@@ -93,7 +95,7 @@ const caster = new Commentator({
     el.classList.toggle('hidden', !text);
     clearTimeout(subTimer); if (text) subTimer = setTimeout(() => el.classList.add('hidden'), 5000);
   },
-  onStatus: (msg) => { $('voiceStatus').textContent = msg; },
+  onStatus: (msg) => { voiceNote = msg; showBoothNotes(); },
 });
 
 function newTrack() {
@@ -110,8 +112,8 @@ function newTrack() {
 // Phones connect peer-to-peer (GitHub Pages) or through the local Wi-Fi server; see js/net.js.
 const net = new HostNet({
   onEvent: (m) => onServer(m),
-  onStatus: (text, ok) => { netStatus = ok ? '' : text; renderJoin(); },
-  onReady: () => { renderJoin(); pushViews(); checkAi(); },
+  onStatus: (text, ok) => { netStatus = ok ? '' : text; renderJoin(); findVoices(); },
+  onReady: () => { renderJoin(); pushViews(); checkAi(); findVoices(); },
 });
 net.missing = () => [...state.players.values()].some((p) => !p.connected && !p.out);
 let netStatus = 'Connecting…';
@@ -434,8 +436,17 @@ function bindLobby() {
     caster.enabled = was;
   };
   state.settings.voices = { kitten: [...DEFAULT_VOICES.kitten], ...(state.settings.voices || {}) };
+  caster.engine.onVoices = () => applyVoiceSettings();
   applyVoiceSettings();
-  checkAi();
+  // which computer the voices come from
+  const S = state.settings, showHost = () => { const away = !!S.voiceAway; for (const b of $('voiceSeg').querySelectorAll('button')) b.classList.toggle('on', (b.dataset.v === 'away') === away); $('voiceHostRow').classList.toggle('hidden', !away); $('voiceHostLabel').classList.toggle('hidden', !away); $('voiceHosts').textContent = ''; for (const h of S.voiceHosts || []) { const o = document.createElement('option'); o.value = h; $('voiceHosts').append(o); } };
+  const hook = async () => {
+    const at = S.voiceAway ? $('voiceHost').value.trim() : ''; if (S.voiceAway) S.voiceHost = at; saveSettings(); if (S.voiceAway && !at) { voiceNote = 'Type the other computer’s address, then press Connect.'; showBoothNotes(); $('voiceHost').focus(); return; }
+    $('voiceConnect').disabled = true; const ok = await caster.engine.connect(at); $('voiceConnect').disabled = false; S.voiceOk = ok; if (ok && at) S.voiceHosts = [at, ...(S.voiceHosts || []).filter((h) => h !== at)].slice(0, 6); saveSettings(); showHost();
+  };
+  $('voiceHost').value = S.voiceHost || ''; showHost();
+  for (const b of $('voiceSeg').querySelectorAll('button')) b.onclick = () => { S.voiceAway = b.dataset.v === 'away'; showHost(); hook(); };
+  $('voiceConnect').onclick = hook; $('voiceHost').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') hook(); });
   for (const b of $('camSeg').querySelectorAll('button')) b.onclick = () => { state.settings.camera = b.dataset.v; director.style = b.dataset.v; saveSettings(); };
   for (const b of $('pickSeg').querySelectorAll('button')) b.onclick = () => { state.settings.pickups = b.dataset.v === 'on'; saveSettings(); pushViews(); };
   for (const b of $('steerSeg').querySelectorAll('button')) b.onclick = () => { state.settings.steer = b.dataset.v; saveSettings(); renderJoin(); pushViews(); };
@@ -1033,14 +1044,17 @@ function applyVoiceSettings() {
   renderVoices();
 }
 function renderVoices() {
+  const E = caster.engine, pair = E.pair(state.settings.voices.kitten); caster.voiceNames = pair; if (E.link) state.settings.voices.kitten = pair; // until we're connected, don't forget what was picked on another server
   for (const [id, i] of [['voiceSel', 0], ['voiceSel2', 1]]) {
     const sel = $(id); sel.textContent = '';
-    for (const [v, label] of KITTEN_VOICES) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
-    const saved = state.settings.voices.kitten?.[i];
-    sel.value = KITTEN_VOICES.some(([v]) => v === saved) ? saved : DEFAULT_VOICES.kitten[i];
-    state.settings.voices.kitten[i] = sel.value;
+    for (const [v, label] of caster.engine.voices) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
+    sel.value = pair[i];
   }
-  if (net.mode !== 'ws') $('voiceStatus').textContent = 'Voices need the local server (start.bat). This online version shows the booth as captions only.';
+}
+// once we know how we're being played: look for the voices we used last time
+function findVoices() {
+  const E = caster.engine, S = state.settings, home = net.mode === 'ws'; if (!net.mode || E.sought === net.mode) return; E.sought = net.mode; E.viaServer = home;
+  E.connect(S.voiceAway ? S.voiceHost || '' : '', { quiet: true, trusted: !!S.voiceOk });
 }
 // is a local voice server / AI model running? (checked through the game server)
 let aiInfo = null;
@@ -1054,10 +1068,8 @@ async function checkAi() {
   if (!models.length) { const o = document.createElement('option'); o.value = ''; o.textContent = aiInfo?.llm ? 'Default model' : 'No AI server found'; sel.appendChild(o); }
   for (const m of models) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
   if (S.aiModel && models.includes(S.aiModel)) sel.value = S.aiModel; else { S.aiModel = models[0] || ''; caster.aiModel = S.aiModel; }
-  const notes = [];
-  if (net.mode === 'ws') notes.push(aiInfo?.tts ? '✅ Kitten voices connected.' : `⚠️ Kitten TTS isn't running at ${aiInfo?.ttsUrl || 'its port'}, so the booth shows captions only. Start it with start.bat (see README).`);
-  if (S.aiWriter) notes.push(localOnly ? `⚠️ AI banter${localOnly}; the scripted lines still play.` : aiInfo?.llm ? `✅ AI banter on (${S.aiModel || 'default model'}).` : '⚠️ No local AI found. Start Ollama or LM Studio (see README); the scripted lines still play.');
-  if (notes.length) $('voiceStatus').textContent = notes.join(' ');
+  aiNote = !S.aiWriter ? '' : (localOnly ? `⚠️ AI banter${localOnly}; the scripted lines still play.` : aiInfo?.llm ? `✅ AI banter on (${S.aiModel || 'default model'}).` : '⚠️ No local AI found. Start Ollama or LM Studio (see README); the scripted lines still play.');
+  showBoothNotes();
 }
 
 // ---------------- split-screen pane labels ----------------

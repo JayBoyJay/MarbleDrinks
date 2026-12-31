@@ -247,10 +247,14 @@
     </div>
     <div class="booth">
       <h3 style="margin-top:18px">🎙️ Commentary booth</h3>
-      <div class="note" style="margin:-6px 0 10px">Ray Marbles calls the action, Dusty Rollins brings the banter. Voices are Kitten TTS, running on your local server.</div>
+      <div class="note" style="margin:-6px 0 10px">Ray Marbles calls the action, Dusty Rollins brings the banter. Voices are Kitten TTS, running on this computer or another one in the house.</div>
       <div class="settings">
         <span>Commentators</span>
         <span class="seg" id="comSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
+        <span>Voices from</span>
+        <span class="seg" id="voiceSeg"><button data-v="home">This computer</button><button data-v="away">Another one</button></span>
+        <span id="voiceHostLabel" class="hidden">Its address</span>
+        <span id="voiceHostRow" class="hidden"><input id="voiceHost" list="voiceHosts" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Voice computer address"><datalist id="voiceHosts"></datalist></span>
         <span>Ray</span>
         <span><select id="voiceSel"></select></span>
         <span>Dusty</span>
@@ -260,8 +264,9 @@
         <span>AI model</span>
         <span><select id="aiModel"></select></span>
       </div>
-      <div class="note" id="voiceStatus" style="margin-top:8px"></div>
-      <button id="voiceTest" style="margin-top:8px">🔊 Test the booth</button>
+      <div class="note" id="voiceStatus" style="margin-top:8px" role="status"></div>
+      <div class="note" id="aiStatus"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px"><button id="voiceConnect">🔌 Connect</button><button id="voiceTest">🔊 Test the booth</button></div>
     </div>
     <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
       <button id="resetTally">Reset tally</button>

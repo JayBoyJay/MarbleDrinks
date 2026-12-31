@@ -126,17 +126,28 @@ async function timedFetch(url, opts = {}, ms = 8000) {
   const t = setTimeout(() => ctl.abort(), ms);
   try { return await fetch(url, { ...opts, signal: ctl.signal }); } finally { clearTimeout(t); }
 }
-async function proxyTts(req, res) {
+// The race screen's voice requests. They go to TTS_URL, or to another computer's Kitten server if
+// one's been picked in the lobby. Only the race screen on this machine gets to say where: phones
+// and other websites can't use this to poke around the network.
+const VOICE_PATHS = ['/health', '/tts', '/v1/audio/speech', '/v1/audio/voices'];
+function fromHere(req) {
+  const local = /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || ''), host = String(req.headers.host || ''), origin = req.headers.origin;
+  return local && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(host) && (!origin || origin.replace(/^https?:\/\//, '') === host);
+}
+async function proxyVoice(req, res) {
+  const no = (code, why) => { res.writeHead(code, { 'X-Voice-Error': why, 'Cache-Control': 'no-store' }); res.end(); };
+  let b; try { b = await readJson(req); } catch { return no(400, 'bad request'); }
+  if (!VOICE_PATHS.includes(b.path)) return no(400, 'bad request');
+  let base = TTS_URL;
+  if (b.base) {
+    if (!fromHere(req)) return no(403, 'elsewhere');
+    try { const u = new URL(b.base); if (!/^https?:$/.test(u.protocol)) throw 0; base = u.origin + u.pathname; } catch { return no(400, 'bad address'); }
+  }
   try {
-    const b = await readJson(req);
-    const r = await timedFetch(TTS_URL.replace(/\/+$/, '') + '/tts', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: String(b.input || '').slice(0, 400), voice: b.voice || 'expr-voice-2-m', speed: Number(b.speed) || 1 }),
-    }, 15000);
-    if (!r.ok) { res.writeHead(502); res.end(`Kitten TTS: ${r.status}`); return; }
-    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-cache' });
-    res.end(Buffer.from(await r.arrayBuffer()));
-  } catch (e) { res.writeHead(502); res.end(`Kitten TTS unreachable: ${e.message}`); }
+    const r = await timedFetch(base.replace(/\/+$/, '') + b.path, b.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.body) } : {}, b.path === '/health' ? 6000 : 20000);
+    const data = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data);
+  } catch (e) { no(502, e.name === 'AbortError' ? 'timed out' : String(e.cause?.code || 'unreachable')); }
 }
 let llmModels = [];
 async function proxyLlm(req, res) {
@@ -178,7 +189,7 @@ function handle(req, res) {
   if (p === '/' || p === '/host') return serveFile(res, path.join(PUBLIC, 'index.html'));
   if (p === '/play' || p === '/play/') return serveFile(res, path.join(PUBLIC, 'play.html'));
   if (HIDDEN.test(p)) { res.writeHead(404); res.end(); return; }
-  if (p === '/api/tts' && req.method === 'POST') return proxyTts(req, res);
+  if (p === '/api/voice' && req.method === 'POST') return proxyVoice(req, res);
   if (p === '/api/llm' && req.method === 'POST') return proxyLlm(req, res);
   if (p === '/api/ai-status') return aiStatus(res);
   if (p === '/api/info') {
