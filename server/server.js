@@ -112,7 +112,6 @@ function serveFile(res, file) {
 const TTS_URL = process.env.TTS_URL || 'http://127.0.0.1:8190';
 const LLM_URL = process.env.LLM_URL || 'http://127.0.0.1:11434/v1/chat/completions';
 const LLM_MODEL = process.env.LLM_MODEL || '';
-const apiBase = (u) => u.replace(/\/chat\/completions\/?$/, '');
 
 function readJson(req, limit = 200_000) {
   return new Promise((resolve, reject) => {
@@ -121,66 +120,33 @@ function readJson(req, limit = 200_000) {
     req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
   });
 }
-async function timedFetch(url, opts = {}, ms = 8000) {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), ms);
-  try { return await fetch(url, { ...opts, signal: ctl.signal }); } finally { clearTimeout(t); }
-}
-// The race screen's voice requests. They go to TTS_URL, or to another computer's Kitten server if
-// one's been picked in the lobby. Only the race screen on this machine gets to say where: phones
-// and other websites can't use this to poke around the network.
-const VOICE_PATHS = ['/health', '/tts', '/v1/audio/speech', '/v1/audio/voices'];
+// The race screen's requests to the voices (Kitten TTS) and the AI (Ollama, LM Studio). They go to
+// this computer, or to another one if that's been picked in the lobby. Only the race screen on
+// this machine gets to say where: phones and other websites can't use this to poke around the network.
+const RELAYS = {
+  '/api/voice': { home: TTS_URL, paths: ['/health', '/tts', '/v1/audio/speech', '/v1/audio/voices', '/v1/voices', '/v1/models'], wait: 60000 },
+  '/api/ai': { home: LLM_URL.replace(/\/v1(\/chat\/completions)?\/?$/, ''), paths: ['/api/tags', '/api/chat', '/v1/models', '/v1/chat/completions'], wait: 120000 },
+};
 function fromHere(req) {
   const local = /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || ''), host = String(req.headers.host || ''), origin = req.headers.origin;
   return local && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(host) && (!origin || origin.replace(/^https?:\/\//, '') === host);
 }
-async function proxyVoice(req, res) {
-  const no = (code, why) => { res.writeHead(code, { 'X-Voice-Error': why, 'Cache-Control': 'no-store' }); res.end(); };
+async function relay(req, res, { home, paths, wait }) {
+  const no = (code, why) => { if (res.destroyed) return; res.writeHead(code, { 'X-Relay-Error': why, 'Cache-Control': 'no-store' }); res.end(); };
   let b; try { b = await readJson(req); } catch { return no(400, 'bad request'); }
-  if (!VOICE_PATHS.includes(b.path)) return no(400, 'bad request');
-  let base = TTS_URL;
+  if (!paths.includes(b.path)) return no(400, 'bad request');
+  let base = home;
   if (b.base) {
     if (!fromHere(req)) return no(403, 'elsewhere');
     try { const u = new URL(b.base); if (!/^https?:$/.test(u.protocol)) throw 0; base = u.origin + u.pathname; } catch { return no(400, 'bad address'); }
   }
+  // if the page gives up waiting, so do we (and the AI stops writing)
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), b.body ? wait : 6000); res.on('close', () => ctl.abort());
   try {
-    const r = await timedFetch(base.replace(/\/+$/, '') + b.path, b.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.body) } : {}, b.path === '/health' ? 6000 : 20000);
+    const r = await fetch(base.replace(/\/+$/, '') + b.path, { signal: ctl.signal, ...(b.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.body) } : {}) });
     const data = Buffer.from(await r.arrayBuffer());
     res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data);
-  } catch (e) { no(502, e.name === 'AbortError' ? 'timed out' : String(e.cause?.code || 'unreachable')); }
-}
-let llmModels = [];
-async function proxyLlm(req, res) {
-  try {
-    const b = await readJson(req);
-    const model = b.model || LLM_MODEL || llmModels[0] || 'llama3.2';
-    const r = await timedFetch(LLM_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: b.messages, max_tokens: 80, temperature: 0.95, stream: false }),
-    }, 9000);
-    if (!r.ok) { res.writeHead(502); res.end(`AI server: ${r.status}`); return; }
-    const data = await r.json();
-    let text = data.choices?.[0]?.message?.content || '';
-    text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ text }));
-  } catch (e) { res.writeHead(502); res.end(`AI server unreachable: ${e.message}`); }
-}
-async function aiStatus(res) {
-  const out = { tts: false, ttsUrl: TTS_URL, llm: false, llmUrl: LLM_URL, models: [] };
-  await Promise.all([
-    (async () => {
-      try { const r = await timedFetch(TTS_URL.replace(/\/+$/, '') + '/health', {}, 1200); if (r.ok) out.tts = true; } catch {}
-    })(),
-    (async () => {
-      try {
-        const r = await timedFetch(apiBase(LLM_URL) + '/models', {}, 1200);
-        if (r.ok) { const d = await r.json(); out.llm = true; out.models = llmModels = (d.data || []).map((m) => m.id).filter(Boolean); }
-      } catch {}
-    })(),
-  ]);
-  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-  res.end(JSON.stringify(out));
+  } catch (e) { no(502, e.name === 'AbortError' ? 'timed out' : String(e.cause?.code || 'unreachable')); } finally { clearTimeout(t); }
 }
 
 function handle(req, res) {
@@ -189,14 +155,12 @@ function handle(req, res) {
   if (p === '/' || p === '/host') return serveFile(res, path.join(PUBLIC, 'index.html'));
   if (p === '/play' || p === '/play/') return serveFile(res, path.join(PUBLIC, 'play.html'));
   if (HIDDEN.test(p)) { res.writeHead(404); res.end(); return; }
-  if (p === '/api/voice' && req.method === 'POST') return proxyVoice(req, res);
-  if (p === '/api/llm' && req.method === 'POST') return proxyLlm(req, res);
-  if (p === '/api/ai-status') return aiStatus(res);
+  if (RELAYS[p] && req.method === 'POST') return relay(req, res, RELAYS[p]);
   if (p === '/api/info') {
     const u = joinUrl();
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     const su = secureJoinUrl();
-    res.end(JSON.stringify({ server: 'marble-mayhem', url: u, qr: qrSvg(u), secureUrl: su, qrSecure: su ? qrSvg(su) : null, addresses: lanAddresses().map((a) => a.address) }));
+    res.end(JSON.stringify({ server: 'marble-mayhem', url: u, qr: qrSvg(u), secureUrl: su, qrSecure: su ? qrSvg(su) : null, addresses: lanAddresses().map((a) => a.address), llmModel: LLM_MODEL || undefined }));
     return;
   }
   const file = path.normalize(path.join(PUBLIC, p));

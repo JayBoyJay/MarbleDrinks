@@ -49,7 +49,7 @@ export class Awards {
     const A = this.list[this.i], box = $('awWho'); this.shown = true; box.textContent = '';
     for (const p of A.people) { const d = document.createElement('div'), im = document.createElement('img'), b = document.createElement('b'); im.src = skinPreview(p.skin || SKINS[0].id, 256); im.alt = ''; b.textContent = p.name; d.append(im, b); box.append(d); this.tell(p.pid, `${A.icon} You won ${A.name}!`); }
     $('awText').textContent = A.text; $('awards').classList.add('open'); this.sfx.play(A.big ? 'fanfare' : 'cheer', 1); this.burst(A.big ? 260 : 110); const who = A.people.map((p) => p.name).join(' and ');
-    this.caster.say(`${A.name}: ${who}!`, 5, 8, { speaker: 0, energy: 0.8 }); this.waitT = A.big ? 14 : 6;
+    this.caster.say(A.big ? '[excited] And your {name} is, <pause> {who}!' : '[joyful] {name}! That goes to {who}!', 5, 8, { speaker: 0, energy: 0.75, vars: { name: A.name, who } }); this.waitT = A.big ? 14 : 6;
   }
   dots() { $('awDots').textContent = this.list.map((_, i) => (i <= this.i ? '●' : '○')).join(' '); }
   burst(n) { for (let i = 0; i < n; i++) { const s = Math.random() < 0.5 ? 0 : 1; this.bits.push({ x: s * innerWidth, y: innerHeight * 0.75, vx: (s ? -1 : 1) * innerWidth * (0.15 + Math.random() * 0.75), vy: -innerHeight * (0.6 + Math.random() * 1.05), r: Math.random() * 6, w: (Math.random() - 0.5) * 16, h: Math.random() * 360, z: 7 + Math.random() * 9 }); } }

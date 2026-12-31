@@ -84,8 +84,8 @@
   .row.bot .nm { color: var(--dim); font-weight: 600; }
   select { font: inherit; font-size: 13px; max-width: 150px; min-width: 0; background: rgba(0,0,0,0.3); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
   .subtitle b { color: var(--gold); margin-right: 8px; font-size: 15px; letter-spacing: 0.06em; text-transform: uppercase; }
-  .subtitle.dusty { border-left-color: var(--cyan); }
-  .subtitle.dusty b { color: var(--cyan); }
+  .subtitle.mate { border-left-color: var(--cyan); }
+  .subtitle.mate b { color: var(--cyan); }
   .subtitle { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); max-width: min(900px, 80vw); text-align: center; background: rgba(10,6,24,0.82); color: #fff; padding: 10px 20px; border-radius: 14px; font-size: 22px; font-weight: 700; z-index: 5; pointer-events: none; border-left: 4px solid var(--gold); }
   .pausebtn { position: absolute; top: 24px; left: calc(50% + 92px); pointer-events: auto; background: var(--panel); border: 1px solid var(--line); padding: 10px 14px; }
   #pauseMenu { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8,5,20,0.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: 20; }
@@ -247,7 +247,7 @@
     </div>
     <div class="booth">
       <h3 style="margin-top:18px">🎙️ Commentary booth</h3>
-      <div class="note" style="margin:-6px 0 10px">Ray Marbles calls the action, Dusty Rollins brings the banter. Voices are Kitten TTS, running on this computer or another one in the house.</div>
+      <div class="note" style="margin:-6px 0 10px"><b id="boothWho"></b> They’re named after the voices you pick. Voices are Kitten TTS, running on this computer or another one in the house.</div>
       <div class="settings">
         <span>Commentators</span>
         <span class="seg" id="comSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
@@ -255,18 +255,26 @@
         <span class="seg" id="voiceSeg"><button data-v="home">This computer</button><button data-v="away">Another one</button></span>
         <span id="voiceHostLabel" class="hidden">Its address</span>
         <span id="voiceHostRow" class="hidden"><input id="voiceHost" list="voiceHosts" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Voice computer address"><datalist id="voiceHosts"></datalist></span>
-        <span>Ray</span>
+        <span>Calls the race</span>
         <span><select id="voiceSel"></select></span>
-        <span>Dusty</span>
+        <span>Banter</span>
         <span><select id="voiceSel2"></select></span>
+        <span>Talking speed</span>
+        <span class="seg" id="tempoSeg"><button data-v="calm">Calm</button><button data-v="quick">Quick</button><button data-v="rapid">Rapid</button></span>
+        <span class="actOnly">Expression</span>
+        <span class="seg actOnly" id="actSeg"><button data-v="on">On</button><button data-v="off">Off</button></span>
         <span>AI banter</span>
         <span class="seg" id="aiSeg"><button data-v="off">Off</button><button data-v="on">On</button></span>
-        <span>AI model</span>
-        <span><select id="aiModel"></select></span>
+        <span class="aiOnly">AI from</span>
+        <span class="seg aiOnly" id="aiFromSeg"><button data-v="home">This computer</button><button data-v="away">Another one</button></span>
+        <span id="aiHostLabel" class="aiOnly hidden">Its address</span>
+        <span id="aiHostRow" class="aiOnly hidden"><input id="aiHost" list="aiHosts" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" maxlength="120" aria-label="AI computer address"><datalist id="aiHosts"></datalist></span>
+        <span class="aiOnly">AI model</span>
+        <span class="aiOnly"><select id="aiModel"></select></span>
       </div>
       <div class="note" id="voiceStatus" style="margin-top:8px" role="status"></div>
-      <div class="note" id="aiStatus"></div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px"><button id="voiceConnect">🔌 Connect</button><button id="voiceTest">🔊 Test the booth</button></div>
+      <div class="note" id="aiStatus" role="status"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px"><button id="voiceConnect">🔌 Connect voices</button><button id="aiConnect" class="aiOnly">🤖 Connect AI</button><button id="voiceTest">🔊 Test the booth</button></div>
     </div>
     <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
       <button id="resetTally">Reset tally</button>

@@ -4,29 +4,51 @@
 The commentary booth asks this small service for each line (POST /tts) and gets
 back a WAV file. The model is loaded once and kept in memory.
 
-Setup (once):
+Setup (once), for Kitten TTS 2, the big one that can act:
+    pip install kittenml
+or for the small first version, which runs on anything:
     pip install kittentts soundfile numpy
-    (Kitten TTS needs espeak-ng for pronunciation: https://github.com/espeak-ng/espeak-ng/releases)
+    (this one needs espeak-ng too: https://github.com/espeak-ng/espeak-ng/releases)
 
 Run:
     python server/kitten.py            (for a game on this computer: http://127.0.0.1:8190)
     python server/kitten.py --share    (for a game on another computer in the house; it prints
                                         the address to type into the lobby)
-    KITTEN_MODEL=KittenML/kitten-tts-mini-0.8 python server/kitten.py   (bigger model)
+    python server/kitten.py --share --from 8000
+                                       (already running Kitten's own server, on port 8000? This
+                                        passes it on to the game, which can't reach it from a web
+                                        page. Nothing to install, and no second model in memory)
+    KITTEN_MODEL=KittenML/kitten-tts-mini-0.8 python server/kitten.py   (a different model)
+    KITTEN_BACKEND=mlx python server/kitten.py   (Kitten TTS 2 on an Apple silicon Mac)
 
 start.bat and `node server/server.js` find it on port 8190 automatically.
 """
+import importlib.util
+import inspect
 import io
 import json
 import os
 import shutil
 import sys
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.environ.get('KITTEN_HOST') or ('0.0.0.0' if '--share' in sys.argv[1:] else '127.0.0.1')
 PORT = int(os.environ.get('KITTEN_PORT', '8190'))
-MODEL = os.environ.get('KITTEN_MODEL', 'KittenML/kitten-tts-nano-0.1')
+# --from 8000, or --from http://192.168.1.9:8000: use a Kitten server that's already running
+ARGS = sys.argv[1:]
+FROM = ARGS[ARGS.index('--from') + 1] if '--from' in ARGS[:-1] else os.environ.get('KITTEN_FROM', '')
+if FROM.isdigit():
+    FROM = 'http://127.0.0.1:' + FROM
+elif FROM and '://' not in FROM:
+    FROM = 'http://' + FROM
+FROM = FROM.rstrip('/')
+# The newer package has Kitten TTS 2 in it, and runs the older models as well
+NEW = importlib.util.find_spec('kittenml') is not None
+MODEL = os.environ.get('KITTEN_MODEL') or ('KittenML/kitten-tts-2' if NEW else 'KittenML/kitten-tts-nano-0.1')
+BACKEND = os.environ.get('KITTEN_BACKEND') or None
 # The model lives in a Hugging Face style cache inside server/models/hub, so it runs offline
 # after the first time. Files copied by hand into server/models/<model name>/ are moved into
 # that cache automatically on start-up. Set before huggingface_hub is imported.
@@ -34,7 +56,8 @@ MODELS_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models')
 HUB_DIR = os.path.join(MODELS_ROOT, 'hub')
 MANUAL_DIR = os.path.join(MODELS_ROOT, MODEL.split('/')[-1])
 REPO_CACHE = os.path.join(HUB_DIR, 'models--' + MODEL.replace('/', '--'))
-os.environ['HF_HUB_CACHE'] = HUB_DIR
+if not NEW and not FROM:
+    os.environ['HF_HUB_CACHE'] = HUB_DIR
 # Voice names are the keys in the model's voices.npz file.
 VOICES = ['expr-voice-2-m', 'expr-voice-2-f', 'expr-voice-3-m', 'expr-voice-3-f',
           'expr-voice-4-m', 'expr-voice-4-f', 'expr-voice-5-m', 'expr-voice-5-f']
@@ -42,6 +65,8 @@ DEFAULT_VOICE = 'expr-voice-2-m'
 MAX_CHARS = 400
 
 _model = None
+_acts = False   # understands [excited], <laugh> and (((this)))
+_speeds = True  # can be asked to talk faster
 _lock = threading.Lock()  # the model is not thread-safe, so one line at a time
 
 ESPEAK_HELP = (
@@ -107,7 +132,22 @@ def prepare_model():
 
 
 def load_model():
-    global _model
+    global _model, _acts, _speeds, VOICES, DEFAULT_VOICE
+    if _model is None and NEW:
+        from kittenml import KittenTTS
+        print(f'Loading {MODEL} (the first time downloads it) ...', flush=True)
+        model = KittenTTS(MODEL, **({'backend': BACKEND} if BACKEND else {}))
+        takes = inspect.signature(model.generate).parameters
+        _acts, _speeds = 'preset' in takes, 'speed' in takes
+        have = model.available_voices
+        if isinstance(have, dict):  # the small multilingual ones list them by language
+            have = have.get('en') or [v for some in have.values() for v in some]
+        VOICES = list(have) or VOICES
+        DEFAULT_VOICE = 'Marcus' if 'Marcus' in VOICES else VOICES[0]
+        _model = model
+        print('Warming up ...', flush=True)
+        synth('And they are away, down the first straight and into the bend.', DEFAULT_VOICE, 1.0)
+        print(f'Kitten TTS ready: {len(VOICES)} voices{", with expression" if _acts else ""}.', flush=True)
     if _model is None:
         if not find_espeak():
             raise RuntimeError(ESPEAK_HELP)
@@ -123,14 +163,39 @@ def synth(text, voice, speed):
     import numpy as np
     model = load_model()
     with _lock:
-        try:
-            audio = model.generate(text, voice=voice, speed=speed)
-        except TypeError:
-            # older releases don't take a speed argument
-            audio = model.generate(text, voice=voice)
+        if _acts:
+            audio = model.generate(text, voice=voice, preset='expressive')
+        else:
+            try:
+                audio = model.generate(text, voice=voice, speed=speed)
+            except TypeError:
+                # older releases don't take a speed argument
+                audio = model.generate(text, voice=voice)
     audio = np.asarray(audio, dtype=np.float32).reshape(-1)
-    rate = 24000
-    return audio, rate
+    return audio, int(getattr(model, 'sample_rate', 0) or 24000)
+
+
+def upstream(path, body=None, wait=60):
+    """Ask the Kitten server we're passing on (--from)."""
+    req = urllib.request.Request(FROM + path, data=json.dumps(body).encode() if body else None, headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=wait) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f'{FROM} said {e.code}: {e.read()[:200].decode(errors="replace")}') from None
+    except OSError as e:
+        raise RuntimeError(f"can't reach {FROM} ({getattr(e, 'reason', e)})") from None
+
+
+def upstream_voices():
+    global VOICES, DEFAULT_VOICE, _acts, _speeds
+    got = json.loads(upstream('/v1/voices', wait=5))
+    names = [{'id': v['id'], 'name': v.get('name') or v['id']} for v in got.get('data', []) if isinstance(v, dict) and v.get('id')]
+    if not names:
+        raise RuntimeError(f'{FROM} is not a Kitten TTS 2 server')
+    ids = [v['id'] for v in names]
+    VOICES, DEFAULT_VOICE, _acts, _speeds = ids, ('Marcus' if 'Marcus' in ids else ids[0]), True, False
+    return names
 
 
 def to_wav(audio, rate):
@@ -179,7 +244,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.rstrip('/') == '/health':
-            return self._json(200, {'ok': True, 'engine': 'kitten-tts', 'model': MODEL, 'voices': VOICES, 'loaded': _model is not None})
+            names, model, wrong = None, MODEL, None
+            if FROM:
+                model = FROM
+                try:
+                    names = upstream_voices()
+                except Exception as e:
+                    wrong = str(e)
+            return self._json(200, {'ok': True, 'engine': 'kitten-tts', 'model': model, 'voices': names or VOICES, 'loaded': not wrong if FROM else _model is not None, 'error': wrong, 'expression': _acts, 'speed': _speeds})
         self._json(404, {'error': 'not found'})
 
     def do_POST(self):
@@ -193,8 +265,11 @@ class Handler(BaseHTTPRequestHandler):
             speed = max(0.5, min(1.5, float(data.get('speed') or 1.0)))
             if not text:
                 return self._json(400, {'error': 'no text'})
-            audio, rate = synth(text, voice, speed)
-            wav = to_wav(audio, rate)
+            if FROM:
+                wav = upstream('/v1/audio/speech', {'model': 'kitten-tts-2-latest', 'input': text, 'voice': voice, 'response_format': 'wav', 'mode': 'expressive', 'stream': False})
+            else:
+                audio, rate = synth(text, voice, speed)
+                wav = to_wav(audio, rate)
         except Exception as e:  # keep the service alive whatever a line does
             print('TTS error:', e, file=sys.stderr, flush=True)
             return self._json(500, {'error': str(e)})
@@ -211,7 +286,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     try:
-        load_model()  # load up front so the first race line isn't slow
+        if FROM:
+            print(f'Passing on {FROM} ({len(upstream_voices())} voices).', flush=True)
+        else:
+            load_model()  # load up front so the first race line isn't slow
     except Exception as e:
         print(f'Could not load Kitten TTS: {e}', file=sys.stderr)
         print('The game still runs; the commentary will show as captions only.', file=sys.stderr)

@@ -131,24 +131,46 @@ Each phone also gets a **live track radar**: a top-down map of the track around 
 
 ## Commentary booth
 
-Two commentators call every race: **Ray Marbles** on play-by-play (overtakes, power-ups, distance calls, the finish) and **Dusty Rollins** on colour (reactions, banter, who's in drinking territory). They know about rivalries between players, comebacks from last, photo finishes, the tally ("Priya has had four drinks already"), and they read out the damage at the end. Bigger moments are delivered faster and more excitedly, and every line shows as a subtitle on the TV. Set it all up in the **🎙️ Commentary booth** card in the lobby, and use **Test the booth** to hear it.
+Two commentators call every race. The first calls the action (overtakes, power-ups, distance calls, the finish) and the second brings the banter (reactions, side comments, who's in drinking territory). **They're named after the voices you pick**, so choose Marcus and Dante and that's who's on air: in the captions, when they introduce themselves and when they talk to each other. They know about rivalries between players, comebacks from last, photo finishes and the tally, and they read out the damage at the end. Every line shows as a caption on the TV. Set it all up in the **🎙️ Commentary booth** card in the lobby, and use **Test the booth** to hear it.
+
+- **Talking speed:** *Calm*, *Quick* or *Rapid*. The game trims the silences and speeds the voices up without making them squeaky, and big moments come out faster than quiet ones.
+- **Expression:** with Kitten TTS 2, lines are performed: excited, nervous, surprised and so on, with laughs, gasps and the odd word leaned on. It's on by itself when the voices can do it. If you ever hear a mood read out loud ("excited!"), your server doesn't support it, so switch it off.
+- The next line is fetched while the current one plays, and the start and the winner are fetched ahead of time, so the booth keeps up. If a line arrives too late, it's dropped rather than read out as old news.
 
 ### Voices: Kitten TTS
 
-The booth speaks with **Kitten TTS**, a small text-to-speech model that runs on your own computer, or on another one in the house. Pick the two voices for Ray and Dusty in the lobby, then use **Test the booth** to hear them. It works from the online version (GitHub Pages) as well as the local one.
+The booth speaks with **Kitten TTS**, a text-to-speech model that runs on your own computer, or on another one in the house. **Kitten TTS 2** is the one to use if you can: it has over 100 voices and it can act. It works from the online version (GitHub Pages) as well as the local one.
+
+**Already running Kitten's own server?** (`python -m kittenml.kittentts2.docker.server`, or its Docker container, usually on port 8000.)
+
+- *Playing on the local version:* just connect to it.
+- *Playing online:* it doesn't let web pages in, so run the game's helper beside it, which passes it on. It needs Python but nothing installed, and doesn't load a second model:
+  ```
+  python server/kitten.py --share --from 8000
+  ```
 
 **On another computer:**
 
 1. On that computer, run `python server/kitten.py --share`. It prints the address to type in. (Without `--share` it only answers the computer it's on. On an older copy use `KITTEN_HOST=0.0.0.0 python server/kitten.py`.) If that computer has a firewall, allow port 8190, for example `sudo ufw allow 8190/tcp`.
-2. In the lobby, under **Commentary booth**, set **Voices from** to *Another one*, type the address (such as `192.168.1.20` or `aipc.local`) and press **Connect**.
+2. In the lobby, under **Commentary booth**, set **Voices from** to *Another one*, type the address (such as `192.168.1.20` or `aipc.local`) and press **Connect voices**.
 3. Playing online, Chrome or Edge asks whether the page may connect to devices on your local network. Choose **Allow**. It remembers, and next time the booth connects by itself.
 
 - The online version needs an up-to-date Chrome or Edge (142 or later) to reach another computer. Other browsers refuse, unless that computer has an `https://` address. The local version works in any browser.
 - Other Kitten TTS servers work too, if they have the OpenAI-style `/v1/audio/speech` address. The port is found by itself if it's 8190, 8005 or 8000; otherwise add it, like `192.168.1.20:9000`. Online, they also need to allow web pages (CORS).
 - If the voice computer goes to sleep, the booth carries on with captions and picks up again when it's back.
 
-**Setting up Kitten TTS:**
+**Setting up Kitten TTS 2:**
 
+- You need Python 3.10 or newer. In the MarbleDrinks folder on Windows:
+  ```
+  py -3.12 -m venv server\venv
+  server\venv\Scripts\pip install kittenml
+  ```
+  On a Mac or Linux: `python3 -m venv server/venv && server/venv/bin/pip install kittenml`, then `server/venv/bin/python server/kitten.py`.
+- It runs on the processor, but a graphics card is much quicker. On Windows with an NVIDIA card, install the CUDA version of PyTorch first (pytorch.org has the command). On an Apple silicon Mac, install `kittenml[mlx]` and start it with `KITTEN_BACKEND=mlx`.
+- The model (about 500 MB) downloads the first time. The lobby says how long a line takes. Under about a second is great; over about three and the booth skips the quick calls.
+
+**Or the small first version**, which runs on anything but can't act:
 
 - One-time setup (Windows): install **Python 3.12** from python.org. Kitten TTS doesn't install on Python 3.13 yet. Then, in the MarbleDrinks folder, run:
   ```
@@ -161,14 +183,28 @@ The booth speaks with **Kitten TTS**, a small text-to-speech model that runs on 
 - A bigger model sounds better but is slower: `KITTEN_MODEL=KittenML/kitten-tts-mini-0.8 python server/kitten.py`.
 - If the voice service isn't running, the game still works and the booth shows captions.
 
-### AI banter (optional, local version only)
+### AI banter (optional)
 
-With a local AI model running, Dusty writes fresh colour commentary from the live race (positions, gaps, who's holding what, the tally) in quiet moments, plus a one-line roast after each race. The scripted calls still handle the fast action, because they're instant.
+With an AI model running at home, the second commentator writes fresh banter from the live race (positions, gaps, who's holding what, the tally) every 15 seconds or so, plus a one-line reaction after each race. The AI also decides how each line is said: the mood, how fast, and where to laugh. The scripted calls still handle the fast action, because they're instant. It works from the online version as well as the local one.
 
-- **Ollama:** install it, then run `ollama pull llama3.2` (or `gemma3:4b`). The game finds it on port 11434.
-- **LM Studio:** load a small model and start its server, then run the game with `LLM_URL=http://localhost:1234/v1/chat/completions npm start`.
+1. Run **Ollama** (`ollama pull llama3.2`, or any chat model you already have) or **LM Studio** with a small model loaded and its server started.
+2. In the lobby, under **Commentary booth**, turn **AI banter** on. Set **AI from** to *This computer*, or to *Another one* and type its address (such as `192.168.1.20`, or `https://…` if it's behind something like Caddy). Press **Connect AI**.
+3. Pick the **AI model**. The game suggests a small one, wakes it up, and says how long a line takes. Anything slower than about 6 seconds is too slow for live banter, and the lobby says so. Newer models that think before they answer are asked not to.
 
-Both of these run through the local server (`start.bat`), not the online version. Turn **AI banter** on in the lobby and pick the model. If the AI is slow or not running, the booth falls back to the scripted lines.
+**Sharing it.** Both programs start out answering only their own computer:
+
+- **Ollama, for another computer:** turn on *Expose Ollama to the network* in its settings, or set `OLLAMA_HOST=0.0.0.0`.
+- **Ollama, for the online version:** it also has to be told which web page to trust: set `OLLAMA_ORIGINS=https://<your-username>.github.io`. This applies even if Ollama is on the same computer as the TV page. The local version doesn't need it.
+- On a Mac, set them with `launchctl setenv OLLAMA_ORIGINS "https://<your-username>.github.io"` and restart Ollama. On Linux, run `sudo systemctl edit ollama.service`, add the lines below, then `sudo systemctl daemon-reload && sudo systemctl restart ollama`:
+  ```
+  [Service]
+  Environment="OLLAMA_HOST=0.0.0.0"
+  Environment="OLLAMA_ORIGINS=https://<your-username>.github.io"
+  ```
+- **LM Studio:** in its server settings, turn on *Serve on Local Network* and, for the online version, *Enable CORS*.
+- If that computer has a firewall, allow port 11434 (Ollama) or 1234 (LM Studio).
+
+If the AI is slow, missing or drops out mid-race, the booth goes back to the scripted lines and the game keeps checking for it. On the local version you can still set a different default with `LLM_URL` and `LLM_MODEL`.
 
 ## Designs and toppers
 
@@ -347,7 +383,7 @@ js/host/
 js/phone/               betting tabs, mini-games and the design picker
 assets/, tools/         topper pictures for the phones, and the page that makes them
 css/                   styles for the betting screens
-  voices.js             Kitten TTS voices, from this computer or another one
+  voices.js, banter.js  Kitten TTS voices and AI banter; reach.js finds them on this computer or another one
 vendor/                 three.js r170
 server/server.js        optional local Wi-Fi server (also the voice/AI proxy)
 server/kitten.py         Kitten TTS voice service (add --share for a game on another computer)

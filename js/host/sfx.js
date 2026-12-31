@@ -2,7 +2,7 @@
 // they work on GitHub Pages and offline). Browsers only allow sound after a click
 // on the page, so unlock() is called from the first click.
 export class Sfx {
-  constructor() { this.on = true; this.vol = 0.7; this.last = new Map(); }
+  constructor() { this.on = true; this.vol = 0.7; this.low = 1; this.last = new Map(); }
 
   unlock() {
     if (this.ctx) { this.ctx.resume?.(); return; }
@@ -22,7 +22,9 @@ export class Sfx {
     this.crowd2 = this.loop('bandpass', 1750, 1.2);
     this.rainy = this.loop('highpass', 2400, 0.4);
   }
-  set(on, vol) { this.on = on; this.vol = vol; if (this.out) this.out.gain.setTargetAtTime(on ? vol : 0, this.ctx.currentTime, 0.05); }
+  set(on, vol) { this.on = on; this.vol = vol; this.level(0.05); }
+  duck(on) { this.low = on ? 0.5 : 1; this.level(on ? 0.06 : 0.3); }
+  level(t) { if (this.out) this.out.gain.setTargetAtTime(this.on ? this.vol * this.low : 0, this.ctx.currentTime, t); }
 
   loop(type, f, q) {
     const c = this.ctx, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();

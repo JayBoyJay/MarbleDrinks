@@ -16,8 +16,9 @@ import { POWERS, REACTIONS } from '../powers.js';
 import { HostNet } from '../net.js';
 import { qrSvg } from '../qr.js';
 import { HATS, HAT_IDS } from '../hats.js';
-import { Commentator, NTH, BOOTH, words } from './commentator.js';
-import { DEFAULT_VOICES } from './voices.js';
+import { Commentator, NTH, words } from './commentator.js';
+import { boothNames } from './delivery.js';
+import { DEFAULT_VOICES, GOOD_FOR_THIS } from './voices.js';
 
 const $ = (id) => document.getElementById(id);
 const BOT_NAMES = ['Rollo', 'Clink', 'Pebbles', 'Sir Bounce', 'Glassy', 'Swirly', 'Mibs', 'Bonk', 'Taw', 'Shooter'];
@@ -38,7 +39,7 @@ const state = {
   phase: 'lobby',
   players: new Map(Object.entries(store.load('players', {})).map(([pid, p]) => [pid, { ...p, connected: false, ready: false }])),
   tally: store.load('tally', {}),
-  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, show: 'lots', specials: true, weather: 'random', banned: [], commentator: true, voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
+  settings: { bots: 3, boosts: true, steer: 'off', pickups: true, camera: 'carousel', mode: 'betting', auto: true, sfx: true, vol: 0.7, midnight: true, show: 'lots', specials: true, weather: 'random', banned: [], commentator: true, tempo: 'quick', voices: { kitten: [...DEFAULT_VOICES.kitten] }, aiWriter: false, aiModel: '', theme: 'random', length: 'medium', ...store.load('settings', {}) },
   track: null,
   sim: null,
   raceTime: 0,
@@ -85,17 +86,19 @@ const world = new World($('scene'));
 const director = new Director(world);
 let subTimer = null;
 let voiceNote = '', aiNote = '';
-function showBoothNotes() { $('voiceStatus').textContent = voiceNote; $('aiStatus').textContent = aiNote; }
+function showBoothNotes() { $('voiceStatus').textContent = voiceNote; $('aiStatus').textContent = state.settings.aiWriter ? aiNote : ''; }
 const caster = new Commentator({
-  onCaption: (text, who) => {
+  onCaption: (text, who, speaker = 0, secs = 4) => {
     const el = $('subtitle');
     el.textContent = '';
-    if (text) { const b = document.createElement('b'); b.textContent = (who || '').split(' ')[0]; el.append(b, text); }
-    el.classList.toggle('dusty', who === BOOTH[1]);
+    if (text) { const b = document.createElement('b'); b.textContent = who || ''; el.append(b, text); }
+    el.classList.toggle('mate', speaker === 1);
     el.classList.toggle('hidden', !text);
-    clearTimeout(subTimer); if (text) subTimer = setTimeout(() => el.classList.add('hidden'), 5000);
+    clearTimeout(subTimer); if (text) subTimer = setTimeout(() => el.classList.add('hidden'), Math.max(5, secs + 1.2) * 1000);
   },
   onStatus: (msg) => { voiceNote = msg; showBoothNotes(); },
+  onAiStatus: (msg) => { aiNote = msg; showBoothNotes(); },
+  onTalk: (on) => sfx.duck(on), // the crowd drops down while somebody's talking
 });
 
 function newTrack() {
@@ -112,8 +115,8 @@ function newTrack() {
 // Phones connect peer-to-peer (GitHub Pages) or through the local Wi-Fi server; see js/net.js.
 const net = new HostNet({
   onEvent: (m) => onServer(m),
-  onStatus: (text, ok) => { netStatus = ok ? '' : text; renderJoin(); findVoices(); },
-  onReady: () => { renderJoin(); pushViews(); checkAi(); findVoices(); },
+  onStatus: (text, ok) => { netStatus = ok ? '' : text; renderJoin(); findVoices(); findAi(); },
+  onReady: () => { renderJoin(); pushViews(); findVoices(); findAi(); },
 });
 net.missing = () => [...state.players.values()].some((p) => !p.connected && !p.out);
 let netStatus = 'Connecting…';
@@ -341,7 +344,7 @@ function connectedHumans() { return humans().filter((p) => p.connected); }
 
 function renderLobby() {
   $('botCount').textContent = state.settings.bots;
-  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials'], ['wxSeg', 'weather'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
+  for (const [seg, key] of [['boostSeg', 'boosts'], ['pickSeg', 'pickups'], ['steerSeg', 'steer'], ['camSeg', 'camera'], ['modeSeg', 'mode'], ['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['showSeg', 'show'], ['specSeg', 'specials'], ['wxSeg', 'weather'], ['comSeg', 'commentator'], ['aiSeg', 'aiWriter'], ['tempoSeg', 'tempo'], ['themeSeg', 'theme'], ['lenSeg', 'length']]) {
     for (const b of $(seg).querySelectorAll('button')) {
       const val = ['boosts', 'pickups', 'commentator', 'aiWriter', 'auto', 'sfx', 'midnight', 'specials'].includes(key) ? (b.dataset.v === 'on') : b.dataset.v;
       b.classList.toggle('on', state.settings[key] === val);
@@ -412,9 +415,9 @@ function bindLobby() {
   for (const b of document.querySelectorAll('[data-bots]')) b.onclick = () => { state.settings.bots = Math.max(0, Math.min(8, state.settings.bots + Number(b.dataset.bots))); saveSettings(); };
   for (const b of $('boostSeg').querySelectorAll('button')) b.onclick = () => { state.settings.boosts = b.dataset.v === 'on'; saveSettings(); pushViews(); };
   for (const b of $('comSeg').querySelectorAll('button')) b.onclick = () => { state.settings.commentator = b.dataset.v === 'on'; caster.enabled = state.settings.commentator; if (!caster.enabled) caster.stop(); saveSettings(); };
-  for (const b of $('aiSeg').querySelectorAll('button')) b.onclick = () => { state.settings.aiWriter = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); checkAi(); };
+  for (const b of $('tempoSeg').querySelectorAll('button')) b.onclick = () => { state.settings.tempo = b.dataset.v; applyVoiceSettings(); saveSettings(); };
+  for (const b of $('actSeg').querySelectorAll('button')) b.onclick = () => { state.settings.act = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); caster.engine.hello(); };
   for (const [sel, i] of [['voiceSel', 0], ['voiceSel2', 1]]) $(sel).onchange = () => { state.settings.voices.kitten[i] = $(sel).value; applyVoiceSettings(); saveSettings(); };
-  $('aiModel').onchange = () => { state.settings.aiModel = $('aiModel').value; saveSettings(); };
   for (const [seg, key] of [['autoSeg', 'auto'], ['sfxSeg', 'sfx'], ['mnSeg', 'midnight'], ['specSeg', 'specials']]) for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { state.settings[key] = b.dataset.v === 'on'; applySound(); saveSettings(); pushViews(); };
   for (const b of $('showSeg').querySelectorAll('button')) b.onclick = () => { state.settings.show = b.dataset.v; applySound(); saveSettings(); };
   for (const b of $('modeSeg').querySelectorAll('button')) b.onclick = () => {
@@ -430,23 +433,25 @@ function bindLobby() {
   applySound();
   $('voiceTest').onclick = () => {
     unlockAudio(); const was = caster.enabled; caster.enabled = true;
-    caster.say('Welcome to Marble Mayhem! I am Ray Marbles.', 5, 30, { speaker: 0, energy: 0.8 });
-    caster.say("And I'm Dusty Rollins. Remember folks, last place drinks.", 4.9, 30, { speaker: 1, energy: 0.5 });
-    if (state.settings.aiWriter) caster.aiLine('Introduce yourself to the party in one line.', { track: THEMES[state.track.theme].name }, 4.8, 30);
-    caster.enabled = was;
+    caster.stop();
+    caster.say("[excited] Welcome to Marble Mayhem! I'm {me}, and I'll be calling every (((single))) bump tonight!", 2.5, 40, { speaker: 0, energy: 0.9 });
+    caster.say("[joyful] And I'm {me}. <laugh> I'm mostly here for the drinks.", 2.4, 40, { speaker: 1, energy: 0.5 });
+    if (state.settings.aiWriter) caster.aiLine('Say hello to the party and tell them what you are looking forward to.', `Track: ${THEMES[state.track.theme].name}, about to start.`, 2.3, 40);
+    if (!was) setTimeout(() => { caster.enabled = state.settings.commentator; }, 15000);
   };
   state.settings.voices = { kitten: [...DEFAULT_VOICES.kitten], ...(state.settings.voices || {}) };
   caster.engine.onVoices = () => applyVoiceSettings();
   applyVoiceSettings();
-  // which computer the voices come from
-  const S = state.settings, showHost = () => { const away = !!S.voiceAway; for (const b of $('voiceSeg').querySelectorAll('button')) b.classList.toggle('on', (b.dataset.v === 'away') === away); $('voiceHostRow').classList.toggle('hidden', !away); $('voiceHostLabel').classList.toggle('hidden', !away); $('voiceHosts').textContent = ''; for (const h of S.voiceHosts || []) { const o = document.createElement('option'); o.value = h; $('voiceHosts').append(o); } };
-  const hook = async () => {
-    const at = S.voiceAway ? $('voiceHost').value.trim() : ''; if (S.voiceAway) S.voiceHost = at; saveSettings(); if (S.voiceAway && !at) { voiceNote = 'Type the other computer’s address, then press Connect.'; showBoothNotes(); $('voiceHost').focus(); return; }
-    $('voiceConnect').disabled = true; const ok = await caster.engine.connect(at); $('voiceConnect').disabled = false; S.voiceOk = ok; if (ok && at) S.voiceHosts = [at, ...(S.voiceHosts || []).filter((h) => h !== at)].slice(0, 6); saveSettings(); showHost();
-  };
-  $('voiceHost').value = S.voiceHost || ''; showHost();
-  for (const b of $('voiceSeg').querySelectorAll('button')) b.onclick = () => { S.voiceAway = b.dataset.v === 'away'; showHost(); hook(); };
-  $('voiceConnect').onclick = hook; $('voiceHost').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') hook(); });
+  // which computers the voices and the AI come from
+  const S = state.settings;
+  hostPicker({ seg: 'voiceSeg', row: 'voiceHostRow', label: 'voiceHostLabel', input: 'voiceHost', list: 'voiceHosts', button: 'voiceConnect', key: 'voice', say: (t) => { voiceNote = t; showBoothNotes(); }, connect: (at) => { if (S.actFor !== at) { S.actFor = at; S.act = null; caster.engine.act = null; } return caster.engine.connect(at); } });
+  const ai = hostPicker({ seg: 'aiFromSeg', row: 'aiHostRow', label: 'aiHostLabel', input: 'aiHost', list: 'aiHosts', button: 'aiConnect', key: 'ai', say: (t) => { aiNote = t; showBoothNotes(); }, connect: (at) => caster.banter.connect(at, {}, S.aiModel || net.info?.llmModel) });
+  const aiRows = () => { for (const e of document.querySelectorAll('.aiOnly')) e.classList.toggle('off', !S.aiWriter); };
+  caster.banter.onModels = renderModels; renderModels(); aiRows();
+  // the voices already come from another computer? The AI may well be on the same one
+  const awayBtn = $('aiFromSeg').querySelectorAll('button')[1], pickAway = awayBtn.onclick; awayBtn.onclick = () => { if (!$('aiHost').value.trim() && S.voiceAway && S.voiceHost) $('aiHost').value = S.voiceHost.replace(/^https?:\/\//, '').replace(/[:/].*$/, ''); pickAway(); };
+  $('aiModel').onchange = () => { caster.banter.use($('aiModel').value); };
+  for (const b of $('aiSeg').querySelectorAll('button')) b.onclick = () => { S.aiWriter = b.dataset.v === 'on'; applyVoiceSettings(); saveSettings(); aiRows(); showBoothNotes(); if (S.aiWriter && !caster.banter.link) ai.go(); };
   for (const b of $('camSeg').querySelectorAll('button')) b.onclick = () => { state.settings.camera = b.dataset.v; director.style = b.dataset.v; saveSettings(); };
   for (const b of $('pickSeg').querySelectorAll('button')) b.onclick = () => { state.settings.pickups = b.dataset.v === 'on'; saveSettings(); pushViews(); };
   for (const b of $('steerSeg').querySelectorAll('button')) b.onclick = () => { state.settings.steer = b.dataset.v; saveSettings(); renderJoin(); pushViews(); };
@@ -584,9 +589,10 @@ function startCountdown() {
     const top = [...tallies].sort((a, b) => b.pts - a.pts)[0];
     const thirsty = [...tallies].sort((a, b) => b.drinks - a.drinks)[0];
     const raceNo = Math.max(...tallies.map((t) => t.races)) + 1;
-    const vars = { tallyLeader: top.name, tallyPts: top.pts, thirsty: thirsty.name, thirstyDrinks: words(thirsty.drinks), raceNo: words(raceNo) };
+    const vars = { tallyLeader: top.name, thirsty: thirsty.name, thirstyDrinks: words(thirsty.drinks), raceNo: words(raceNo) };
     if (thirsty.drinks >= 2 || top.pts > 0) setTimeout(() => caster.line('welcomeTally', vars, 1.9, 8), 300);
   }
+  caster.warm('grid'); caster.warm('go');
   renderStandings();
   pushViews();
 }
@@ -685,7 +691,7 @@ function finalizeDamage() {
   const words = (d) => [d.drinks ? (d.drinks === 1 ? 'a drink' : `${d.drinks} drinks`) : '', d.sips ? (d.sips === 1 ? 'a sip' : `${d.sips} sips`) : ''].filter(Boolean).join(' and ');
   const list = Object.entries(dmg).map(([id, d]) => `${nameOf(id)}, ${words(d)}`).join('. ');
   if (list) setTimeout(() => caster.line('damage', { list }, 2, 12), 1200);
-  if (caster.ai) setTimeout(() => caster.aiLine('Sum up the race and roast the drinkers in one line.', { ...raceFacts(), damage: list }, 1.8, 20), 2500);
+  if (caster.ai) setTimeout(() => caster.aiLine('The race is over. React to how it went for whoever has to drink.', `${raceFacts()}\nDrinking now: ${list || 'nobody'}`, 1.8, 20), 2500);
   for (const [id, d] of Object.entries(dmg)) { const t = state.tally[id]; if (t) { t.drinks += d.drinks; t.sips += d.sips; } }
   for (const k of R.picks) { const t = state.tally[k.by]; if (t && k.target) t[k.kind === 'drink' ? 'gaveDrinks' : 'gaveSips']++; }
   store.save('tally', state.tally);
@@ -729,7 +735,7 @@ function setPaused(on) {
   $('pauseMenu').classList.toggle('hidden', !on);
   $('pauseBtn').classList.toggle('hidden', on);
   if (on) caster.stop();
-  else if (state.phase === 'race') caster.say('And we are back underway!', 2, 3, { speaker: 0, energy: 0.6 });
+  else if (state.phase === 'race') caster.say("Right, where were we? And we're back underway!", 2, 3, { speaker: 0, energy: 0.7 });
   pushViews();
 }
 // throw this race away and go back to the lobby (nothing goes on the tally)
@@ -939,7 +945,7 @@ function handleEvents() {
       else if (e.place === 2) {
         const w = sim.marbles.find((m) => m.place === 1), me = sim.marbles.find((m) => m.id === e.id);
         if (w && me.finishTime - w.finishTime < 0.35) caster.line('photo', { a: w.name, b: me.name }, 4.5, 4);
-        else caster.line('podium', { a: name(e.id), nth: NTH[2] }, 1.5, 4);
+        else caster.line(w && me.finishTime - w.finishTime > 5 ? 'clear' : 'podium', { a: name(e.id), nth: NTH[2] }, 1.5, 4);
       }
       else if (e.place === 3) caster.line('podium', { a: name(e.id), nth: NTH[3] }, 1.5, 4);
       if (e.place === 1) { feedLine(`🏆 ${name(e.id)} WINS!`); state.winnerTime = state.raceTime; sfx.play('fanfare'); }
@@ -989,8 +995,8 @@ function raceCalls() {
   const lead = st.find((m) => !m.finished);
   if (!lead) return;
   const toGo = sim.track.finishS - lead.s;
-  for (const d of [150, 75]) if (toGo < d && toGo > d - 25 && !state.calls.has(d) && !st[0].finished) { state.calls.add(d); caster.line('toGo', { dist: d === 150 ? 'A hundred and fifty' : 'Seventy-five', lead: lead.name }, 2.2, 3); }
-  if (toGo < 28 && !state.calls.has('home') && !st[0].finished) { state.calls.add('home'); caster.line('homeStraight', { lead: lead.name }, 2.6, 3); }
+  for (const d of [150, 75]) if (toGo < d && toGo > d - 25 && !state.calls.has(d) && !st[0].finished) { state.calls.add(d); caster.line('toGo', { dist: d === 150 ? 'a hundred and fifty' : 'seventy-five', lead: lead.name }, 2.2, 3); if (d === 75) caster.warm('homeStraight', { lead: lead.name }); }
+  if (toGo < 28 && !state.calls.has('home') && !st[0].finished) { state.calls.add('home'); caster.line('homeStraight', { lead: lead.name }, 2.6, 3); for (const m of st.slice(0, 2)) caster.warm('win', { a: m.name, track: THEMES[sim.track.theme].name }); }
   // a human who has been last and is now on the podium
   st.forEach((m, i) => {
     if (m.bot) return;
@@ -1000,76 +1006,94 @@ function raceCalls() {
   });
 }
 
+// what's going on, in a few short lines the AI can take in at a glance
 function raceFacts() {
-  const sim = state.sim;
-  const st = sim.standings();
-  const racing = st.filter((m) => !m.finished);
-  const humans = st.filter((m) => !m.bot);
-  return {
-    track: THEMES[sim.track.theme].name,
-    percentDone: Math.round(Math.min(1, (racing[0] || st[0]).s / sim.track.finishS) * 100),
-    order: st.slice(0, 8).map((m, i) => `${i + 1}. ${m.name}${m.bot ? ' (computer)' : ''}${m.power ? ` holding ${POWERS[m.power].name}` : ''}`),
-    gapLeaderToSecond: racing.length > 1 ? Math.round(racing[0].s - racing[1].s) + ' m' : 'n/a',
-    lastHumanDrinksIfItStays: humans.length > 1 ? humans[humans.length - 1].name : null,
-    tally: Object.values(state.tally).map((t) => `${t.name}: ${t.pts} pts, ${t.drinks} drinks`).slice(0, 6),
-  };
+  const sim = state.sim, st = sim.standings(), racing = st.filter((m) => !m.finished), people = st.filter((m) => !m.bot), last = people[people.length - 1], owner = (m) => (betting() && m.backer ? ` (${m.backer}'s marble)` : '');
+  const holding = racing.filter((m) => !m.bot && m.power).slice(0, 3).map((m) => `${m.name} has ${POWERS[m.power].name}`), done = Math.round(Math.min(1, (racing[0] || st[0]).s / sim.track.finishS) * 100), sec = racing[0] && sectionAt(sim.track, racing[0].s);
+  const tally = Object.values(state.tally), top = [...tally].sort((a, b) => b.pts - a.pts)[0], wet = [...tally].sort((a, b) => b.drinks - a.drinks)[0];
+  return [
+    `Track: ${THEMES[sim.track.theme].name}. Race ${done}% done.${state.special ? ` Special race: ${state.special.name}. ${state.special.desc}.` : ''}`,
+    racing.length > 1 ? `Leader: ${racing[0].name}${owner(racing[0])}, ${metres(Math.round(racing[0].s - racing[1].s))} ahead of ${racing[1].name}${owner(racing[1])}.` : `Winner: ${st[0].name}${owner(st[0])}.`,
+    sec && !['bend', 'start'].includes(sec.mod) && racing.length > 1 ? `They're in: ${sec.label}.` : '',
+    people.length > 1 && last && racing.length > 1 ? `Last: ${last.name}${owner(last)}${flipped() ? ', which wins tonight' : ', who drinks if it stays like this'}.` : '',
+    holding.length ? `Holding a power-up: ${holding.join(', ')}.` : '',
+    [top?.pts ? `Tonight: ${top.name} tops the table` : '', wet?.drinks > 1 ? `${wet.name} has had ${words(wet.drinks)} drinks` : ''].filter(Boolean).join(', '),
+  ].filter(Boolean).join('\n');
 }
+const NUDGES = ['React to what is happening right now.', 'Say something about the leader.', 'Say something about whoever is last.', 'Have a cheeky guess at what happens next.', 'Talk directly to one of the marbles.', 'Say something to your partner in the booth about this race.', 'Notice something funny about the race right now.'];
 
 function colourCommentary() {
   const sim = state.sim;
   const st = sim.standings().filter((m) => !m.finished);
-  if (st.length < 2) return;
-  // the local AI writes Dusty's colour lines when it's switched on
-  if (caster.ai && Math.random() < 0.7) {
+  if (st.length < 2) return; const due = caster.mateDue(); caster.mateAt = performance.now();
+  // the local AI writes the banter when it's switched on
+  if (caster.aiDue() || (caster.ai && caster.banter.ready && Math.random() < 0.7)) {
     caster.lastSaid = performance.now(); // don't ask again while it thinks
-    caster.aiLine('Give one fresh piece of colour commentary about the race right now.', raceFacts(), 0.5, 7);
+    caster.aiLine(NUDGES[Math.floor(Math.random() * NUDGES.length)], raceFacts(), 1.45, 6).then((ok) => { if (!ok && state.phase === 'race' && (due || caster.quietFor() > 2)) scriptedColour(due); });
     return;
   }
+  scriptedColour(due);
+}
+const metres = (n) => (n <= 1 ? 'a metre' : `${words(n)} metres`);
+function scriptedColour(due) {
+  const [prio, ttl] = due ? [1.45, 6] : [0.4, 3];
+  const st = state.sim.standings().filter((m) => !m.finished); if (st.length < 2) return;
   const holder = st.find((m) => !m.bot && m.power);
-  if (holder && Math.random() < 0.4) { caster.line('holding', { a: holder.name, power: POWERS[holder.power].name }, 0.4, 3); return; }
+  if (holder && Math.random() < 0.4) { caster.line('holding', { a: holder.name, power: POWERS[holder.power].name }, prio, ttl); return; }
   const humans = st.filter((m) => !m.bot);
   caster.line('filler', {
-    lead: st[0].name, second: st[1].name, gap: Math.max(1, Math.round(st[0].s - st[1].s)),
+    lead: st[0].name, second: st[1].name, gap: metres(Math.round(st[0].s - st[1].s)),
     last: (humans[humans.length - 1] || st[st.length - 1]).name,
-  }, 0.3, 3);
+  }, prio, ttl);
 }
 
 // ---------------- commentator settings ----------------
 function applyVoiceSettings() {
   const S = state.settings;
   caster.enabled = S.commentator;
-  caster.voiceNames = S.voices.kitten || ['', ''];
   caster.ai = S.aiWriter;
-  caster.aiModel = S.aiModel;
+  caster.engine.tempo = { calm: 0.9, quick: 1, rapid: 1.12 }[S.tempo] || 1; caster.engine.act = S.act ?? null;
   renderVoices();
 }
 function renderVoices() {
-  const E = caster.engine, pair = E.pair(state.settings.voices.kitten); caster.voiceNames = pair; if (E.link) state.settings.voices.kitten = pair; // until we're connected, don't forget what was picked on another server
+  const E = caster.engine, S = state.settings, saved = S.voices.kitten || [], known = new Set(E.voices.map((v) => v[0])); let pair = E.pair(saved), list = E.voices;
+  // until we're connected, don't forget what was picked on another server
+  if (E.link) S.voices.kitten = pair; else if (saved[0] && saved[1]) { pair = [...saved]; list = [...new Set(saved)].filter((v) => !known.has(v)).map((v) => [v, v]).concat(list); }
+  caster.voiceNames = pair; caster.names = boothNames(list, pair); $('boothWho').textContent = `${caster.names[0]} calls the race, ${caster.names[1]} brings the banter.`;
+  const good = E.link?.rich ? GOOD_FOR_THIS.map((n) => list.find((v) => v[1] === n)).filter(Boolean) : [], option = ([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; return o; };
+  const group = (name, l) => { const g = document.createElement('optgroup'); g.label = name; g.append(...l.map(option)); return g; };
   for (const [id, i] of [['voiceSel', 0], ['voiceSel2', 1]]) {
-    const sel = $(id); sel.textContent = '';
-    for (const [v, label] of caster.engine.voices) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
+    const sel = $(id); sel.textContent = ''; if (good.length) sel.append(group('Good behind a mic', good), group('All voices', list.filter((v) => !good.includes(v)))); else sel.append(...list.map(option));
     sel.value = pair[i];
   }
+  for (const e of document.querySelectorAll('.actOnly')) e.classList.toggle('off', !E.link || (E.link.kind === 'game' && !E.link.rich)); for (const b of $('actSeg').querySelectorAll('button')) b.classList.toggle('on', (b.dataset.v === 'on') === E.acts);
 }
 // once we know how we're being played: look for the voices we used last time
 function findVoices() {
   const E = caster.engine, S = state.settings, home = net.mode === 'ws'; if (!net.mode || E.sought === net.mode) return; E.sought = net.mode; E.viaServer = home;
   E.connect(S.voiceAway ? S.voiceHost || '' : '', { quiet: true, trusted: !!S.voiceOk });
 }
-// is a local voice server / AI model running? (checked through the game server)
-let aiInfo = null;
-async function checkAi() {
-  aiInfo = null;
-  if (net.mode === 'ws') { try { aiInfo = await (await fetch('api/ai-status')).json(); } catch { aiInfo = null; } }
-  const localOnly = net.mode !== 'ws' ? ' (needs the local server version: start.bat or node server/server.js)' : '';
-  const S = state.settings;
-  const sel = $('aiModel'); sel.textContent = '';
-  const models = aiInfo?.models || [];
-  if (!models.length) { const o = document.createElement('option'); o.value = ''; o.textContent = aiInfo?.llm ? 'Default model' : 'No AI server found'; sel.appendChild(o); }
-  for (const m of models) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
-  if (S.aiModel && models.includes(S.aiModel)) sel.value = S.aiModel; else { S.aiModel = models[0] || ''; caster.aiModel = S.aiModel; }
-  aiNote = !S.aiWriter ? '' : (localOnly ? `⚠️ AI banter${localOnly}; the scripted lines still play.` : aiInfo?.llm ? `✅ AI banter on (${S.aiModel || 'default model'}).` : '⚠️ No local AI found. Start Ollama or LM Studio (see README); the scripted lines still play.');
-  showBoothNotes();
+// and the AI, if banter is switched on
+function findAi() {
+  const A = caster.banter, S = state.settings, home = net.mode === 'ws'; if (!net.mode || !S.aiWriter || A.sought === net.mode) return; A.sought = net.mode; A.viaServer = home;
+  A.connect(S.aiAway ? S.aiHost || '' : '', { quiet: true, trusted: !!S.aiOk }, S.aiModel || net.info?.llmModel);
+}
+function renderModels() {
+  const A = caster.banter, S = state.settings, sel = $('aiModel'); sel.textContent = ''; if (A.link) { S.aiModel = A.model; saveSettings(); }
+  for (const [v, label] of A.models.length ? A.models : [[S.aiModel || '', S.aiModel || 'Not connected']]) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.append(o); }
+  sel.value = A.link ? A.model : S.aiModel || ''; sel.disabled = !A.link;
+}
+// "This computer" or "Another one", an address and a Connect button: the voices and the AI both have a set
+function hostPicker({ seg, row, label, input, list, button, key, say, connect }) {
+  const S = state.settings, K = (k) => key + k, show = () => { const away = !!S[K('Away')]; for (const b of $(seg).querySelectorAll('button')) b.classList.toggle('on', (b.dataset.v === 'away') === away); $(row).classList.toggle('hidden', !away); $(label).classList.toggle('hidden', !away); $(list).textContent = ''; for (const h of S[K('Hosts')] || []) { const o = document.createElement('option'); o.value = h; $(list).append(o); } };
+  const go = async () => {
+    const away = !!S[K('Away')], at = away ? $(input).value.trim() : ''; if (away) S[K('Host')] = at; saveSettings(); if (away && !at) { say('Type the other computer’s address, then press Connect.'); $(input).focus(); return; }
+    $(button).disabled = true; let ok = false; try { ok = await connect(at); } finally { $(button).disabled = false; } S[K('Ok')] = ok; if (ok && at) S[K('Hosts')] = [at, ...(S[K('Hosts')] || []).filter((h) => h !== at)].slice(0, 6); saveSettings(); show();
+  };
+  $(input).value = S[K('Host')] || ''; show();
+  for (const b of $(seg).querySelectorAll('button')) b.onclick = () => { S[K('Away')] = b.dataset.v === 'away'; show(); go(); };
+  $(button).onclick = go; $(input).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+  return { show, go };
 }
 
 // ---------------- split-screen pane labels ----------------
@@ -1205,7 +1229,7 @@ function frame(now) {
     handleEvents();
     raceCalls();
     // colour commentary when it's been quiet for a while
-    if (caster.enabled && caster.quietFor() > 6 && state.raceTime > 5) colourCommentary();
+    if (caster.enabled && state.raceTime > 5 && (caster.quietFor() > 4.5 || caster.aiDue() || caster.mateDue())) colourCommentary();
     const doneByTime = state.winnerTime != null && state.raceTime - state.winnerTime > AFTER_WIN_TIMEOUT;
     // once every player's marble is home there's nobody left to wait for
     const mine = sim.marbles.filter((m) => m.owner);
@@ -1292,4 +1316,4 @@ net.start();
 requestAnimationFrame(frame);
 
 // handy for testing from the browser console
-window.mm = { state, startCountdown, begin, newTrack, world, director, net, party, midnight, sfx, cinema, awards, finishRace, handleEvents };
+window.mm = { state, caster, startCountdown, begin, newTrack, world, director, net, party, midnight, sfx, cinema, awards, finishRace, handleEvents };
